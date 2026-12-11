@@ -137,6 +137,9 @@ export default function Hero() {
         @media (prefers-reduced-motion: reduce) {
           .cr-vehicle, .cr-pin, .cr-cloud, .cr-bump { animation: none !important; }
         }
+        /* dark theme: lift the sketch lines so the skyline stays visible
+           on the deep navy background. */
+        .rd-dark .cr-skyline { opacity: .7; }
       `}</style>
 
       <svg
@@ -162,6 +165,7 @@ export default function Hero() {
 
         {/* hand-sketched campus skyline */}
         <g
+          className="cr-skyline"
           stroke="var(--rd-mut, #5d6882)"
           strokeWidth="2"
           fill="none"
