@@ -1,0 +1,332 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id // client-generated uuid
+  name      String   @unique
+  // Rider accounts sign in with their matriculation number + PIN (drivers
+  // and transport staff keep using their name). Normalized server-side
+  // (trimmed + upper-cased) and UNIQUE at the database level so two rider
+  // accounts can never share one matriculation number. Never a substitute
+  // for the account id — it is only a lookup key for sign-in.
+  matricNo  String?  @unique
+  pinHash   String? // scrypt salt+hash; set on first login
+  isAdmin   Boolean  @default(false)
+  // Owner & Developer Console access. Granted ONLY through the owner claim
+  // flow (server-held owner code) — never from the client, never bundled
+  // with isAdmin. School administrators stay strictly separate from the
+  // platform owner/developer.
+  isOwner   Boolean  @default(false)
+  // Background push notification preferences (per ACCOUNT; the push
+  // subscription itself is per DEVICE — see PushSubscription).
+  pushRequests   Boolean @default(true) // driver: new targeted ride request
+  pushAcceptance Boolean @default(true) // rider/driver: ride accepted
+  pushSound      Boolean @default(true) // OS default sound vs silent
+  pushVibrate    Boolean @default(true) // vibration pattern where supported
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Driver {
+  id            String    @id // same as userId
+  vehicle       String // Keke | Car | Bike
+  plate         String
+  vehicleModel  String? // e.g. Toyota Corolla
+  vehicleColour String?
+  photoUrl      String? // optional profile photo
+  bankName      String?
+  accountNumber String? // stored plain, sent to clients masked
+  accountName   String?
+  lat           Float?
+  lng           Float?
+  approved      Boolean   @default(false) // set by an administrator
+  suspended     Boolean   @default(false) // set by an administrator
+  isOnline      Boolean   @default(false)
+  lastSeenAt    DateTime? // heartbeat; stale means effectively offline
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Ride {
+  id               String   @id @default(cuid())
+  riderId          String
+  driverId         String?
+  targetedDriverId String? // Choose Your Driver: the driver the rider selected
+  // Dynamic shared-ride / charter allocation. A vehicle is never permanently
+  // bound to one service: each journey is booked as 'shared' (seats sold
+  // individually to compatible passengers) or 'charter' (whole vehicle,
+  // single booking party). Exclusivity is per-journey, enforced in the API.
+  tripType         String   @default("shared") // shared | charter
+  capacity         Int      @default(1) // seats on this journey (vehicle capacity; charter = 1 booking party)
+  fromLabel        String
+  toLabel          String
+  fromLat          Float?
+  fromLng          Float?
+  toLat            Float?
+  toLng            Float?
+  riderLat         Float?
+  riderLng         Float?
+  driverLat        Float?
+  driverLng        Float?
+  fare             Int // shared: per-seat asking price; charter: whole-vehicle price
+  price            Int? // accepted price (same unit as fare)
+  status           String // open | pending | accepted | started | done | cancelled | declined | expired
+  // Journey accountability timestamps: set by the AUTHORISED lifecycle
+  // transitions (never by clients directly). startedAt = the assigned
+  // driver pressed Start; completedAt = the assigned driver pressed
+  // Complete (the ONLY thing that marks a journey completed — payment
+  // success never implies completion). Null on legacy rows recorded before
+  // these columns existed.
+  startedAt        DateTime?
+  completedAt      DateTime?
+  rating           Int? // display convenience: last rating submitted by a passenger
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([status])
+  @@index([riderId])
+  @@index([driverId])
+  @@index([targetedDriverId])
+  @@index([tripType, status])
+}
+
+// One seat on a shared trip (or the single charter booking). Lifecycle:
+//   pending   — join/initiator request awaiting the driver's approval
+//   hold      — driver approved; the seat is RESERVED while the passenger pays
+//   confirmed — payment verified through the platform; the seat is occupied
+//   cancelled | expired — seat released (payment refunded if it had succeeded)
+// Seats are reserved atomically (see /api/rides acceptPassenger) so two
+// passengers can never both take the final seat.
+model Passenger {
+  id          String   @id @default(cuid())
+  rideId      String
+  riderId     String
+  fromLabel   String
+  fromLat     Float?
+  fromLng     Float?
+  toLabel     String
+  toLat       Float?
+  toLng       Float?
+  fare        Int // what this passenger pays (per-seat / charter price)
+  status      String   @default("pending") // pending | hold | confirmed | cancelled | expired
+  platformFee Int      @default(0) // platform deduction for this seat/booking
+  paymentId   String? // Payment.id once payment starts
+  rating      Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([rideId, riderId])
+  @@index([rideId])
+  @@index([riderId])
+  @@index([status])
+}
+
+model Offer {
+  id        String   @id @default(cuid())
+  rideId    String
+  driverId  String
+  price     Int
+  createdAt DateTime @default(now())
+
+  @@unique([rideId, driverId])
+}
+
+model Payment {
+  id             String   @id @default(cuid())
+  reference      String   @unique
+  rideId         String
+  passengerId    String? // Passenger row this payment confirms (seat/charter)
+  userId         String
+  amount         Int // naira
+  currency       String   @default("NGN")
+  status         String   @default("pending") // pending | success | failed | refunded
+  gatewayStatus  String? // raw gateway state, e.g. abandoned
+  platformFee    Int      @default(0) // platform deduction: shared per passenger / charter per booking
+  processingFee  Int      @default(0) // gateway processing charge when reported
+  driverPayout   Int      @default(0) // amount − platformFee − processingFee (settlement)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([rideId])
+  @@index([passengerId])
+}
+
+// ONE centralised campus location directory (Redeemer's University, Ede).
+// Both the pickup and the destination selectors read from this single table;
+// there is no second location list anywhere in the app.
+//
+//   id       — stable unique location ID (slug of the official name; never
+//              changes when the display name is later edited, so historical
+//              references stay valid)
+//   verified — coordinates confirmed (OpenStreetMap survey or an
+//              administrator's on-the-ground GPS pin). Unverified rows carry
+//              the campus-centroid PLACEHOLDER position (never invented
+//              "real-looking" coordinates) and stay flagged for an
+//              administrator to pin on the ground.
+//   active   — in the BOOKABLE destination register (university-approved
+//              fare classification attached). Inactive rows stay manageable
+//              but never appear in pickup/destination options.
+//   archived — superseded/obsolete record. Archived rows are NEVER deleted:
+//              historical ride labels keep resolving and audits stay intact.
+model Landmark {
+  id       String  @id // slug
+  name     String // official primary name
+  lat      Float
+  lng      Float
+  // Searchable alternative names ("Library", "Main Library", …) for one and
+  // the same physical building. JSON string array.
+  aliases        String  @default("[]")
+  category       String  @default("other") // see CATEGORIES in lib/rundrive/locations
+  description    String  @default("")
+  pickupEligible Boolean @default(true)
+  dropoffEligible Boolean @default(true)
+  vehicleAccessible Boolean @default(false)
+  verified       Boolean @default(false)
+  active         Boolean @default(true)
+  archived       Boolean @default(false)
+  // University-approved shared-ride fare classification. 'standard' = ₦150
+  // per passenger on shared rides; 'higher' = ₦200. The charter fare follows
+  // the same classification × vehicle type (see lib/rundrive/fees). Fares are
+  // ALWAYS computed server-side from this field — riders and drivers can
+  // never set or negotiate them.
+  fareClass      String  @default("standard") // standard | higher
+  source         String  @default("admin") // osm | legacy | admin | register
+  createdAt      DateTime @default(now())
+  // @default(now()) keeps the column addable to existing rows (additive
+  // migration); Prisma refreshes it on every update.
+  updatedAt      DateTime @default(now()) @updatedAt
+}
+
+// One row per DEVICE browser that enabled notifications for an account.
+// A user may have several (phone, laptop, …); each is addressed by its own
+// push endpoint. Dead endpoints (404/410 from the push service) are pruned
+// automatically by the backend push helper.
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  endpoint  String   @unique // push service URL for this device
+  p256dh    String // client public key
+  auth      String // client auth secret
+  platform  String? // short userAgent hint for the settings UI
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// Audit trail of push delivery attempts: what was sent, to whom, and the
+// result. The (userId, eventId) uniqueness is also the duplicate guard —
+// a given notification event is delivered to a user at most once, ever.
+model PushLog {
+  id        String   @id @default(cuid())
+  userId    String
+  eventId   String // e.g. "request:clx…", "accepted:clx…"
+  type      String // new-request | offer-accepted | counter-accepted
+  status    String // sent | failed
+  detail    String? // error summary for troubleshooting
+  createdAt DateTime @default(now())
+
+  @@unique([userId, eventId])
+  @@index([userId])
+}
+
+// ---- Owner & Developer Console: financial ledger & settlements ----
+//
+// AUDITABLE FINANCIAL LEDGER. Entries are APPEND-ONLY (created, never
+// updated or deleted): original Payment rows are never rewritten; refunds,
+// reversals, adjustments and settlements are recorded here as separate
+// entries. `amount` is SIGNED naira — negative rows reduce the driver
+// liability / platform position. `reason` is mandatory for adjustments,
+// refunds and reversals and the acting administrator's identity is always
+// recorded in actorId.
+model LedgerEntry {
+  id         String   @id @default(cuid())
+  // collection | refund | reversal | adjustment | settlement | settlement-cancel
+  type       String
+  paymentId  String? // Payment.id this entry relates to (if any)
+  paymentRef String? // human-readable gateway reference
+  driverId   String? // driver whose financial account is affected
+  amount     Int // signed naira (driver-liability view unless stated)
+  reason     String   @default("")
+  actorId    String // authenticated account that performed/triggered the entry
+  createdAt  DateTime @default(now())
+
+  @@index([driverId])
+  @@index([paymentId])
+  @@index([createdAt])
+}
+
+// A driver settlement batch created by the platform owner. Payments are
+// attached by id so a successful payment can never be settled twice.
+//   pending   — created, awaiting confirmation (NOT paid out)
+//   completed — payout confirmed by the owner (completedById/At recorded)
+//   cancelled — reversed before confirmation (reason kept in note)
+// A driver balance is only described as PAID OUT once status = completed.
+model Settlement {
+  id           String    @id @default(cuid())
+  driverId     String
+  amount       Int // naira being settled
+  status       String    @default("pending") // pending | completed | cancelled
+  paymentIds   String // comma-separated Payment.id list (dedup guard)
+  note         String    @default("")
+  createdById  String
+  createdAt    DateTime  @default(now())
+  completedAt  DateTime?
+  completedById String?
+  cancelledAt  DateTime?
+  cancelledById String?
+
+  @@index([driverId])
+  @@index([status])
+}
+
+// Platform configuration managed through the Owner & Developer Console
+// (System Settings). Values are validated server-side before they are
+// stored; every change is audit-logged with the acting owner's identity.
+model Setting {
+  key        String   @id
+  value      String
+  updatedById String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+// Authorised database backup snapshots, created/downloaded/restored ONLY
+// through the Owner & Developer Console. The snapshot is a JSON export of
+// the operational tables (audit logs and backups themselves are excluded —
+// the audit trail must survive a restore). Restore is a restricted
+// destructive operation: it requires step-up authorisation + a typed
+// confirmation phrase and is fully audit-logged.
+model Backup {
+  id          String   @id @default(cuid())
+  createdById String
+  sizeBytes   Int
+  counts      String // JSON {table:rows}
+  data        String // JSON snapshot of operational tables
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// Audit trail of ADMINISTRATIVE access to student transportation records —
+// Student Journey Lookup searches, report generation/exports and Owner &
+// Developer Console views. Written server-side only; readable exclusively
+// through the Owner & Developer Console (never exposed to school
+// administrators or riders). Entries older than AUDIT_RETENTION_DAYS are
+// pruned as the data-retention control.
+model AuditLog {
+  id        String   @id @default(cuid())
+  actorId   String // authenticated user id of the administrator/owner
+  action    String // admin-lookup | admin-monitoring | report-generate | report-export | owner-view | owner-claim | owner-claim-failed
+  detail    String   @default("") // e.g. matric number searched, report type/format
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId])
+}
