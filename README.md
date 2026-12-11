@@ -29,16 +29,18 @@ strictly separated **Owner & Developer Console** for the platform owner.
 - **Campus directory** — verified destination register with categories,
   aliases, pickup/dropoff eligibility and fare classification, managed by
   transport staff.
-- **Payments** — Paystack integration with backend verification and
-  idempotent processing; falls back to a clearly-labelled simulate mode when
-  no secret key is configured. No cash option.
+- **Payments** — Paystack **or** Flutterwave (pick via env vars, no code
+  changes) with backend verification and idempotent processing; falls back
+  to a clearly-labelled simulate mode when no secret key is configured. No
+  cash option.
 
 ## Tech stack
 
 Next.js 16 (App Router, standalone output) · Prisma (SQLite by default,
 Postgres for Vercel) · TypeScript · Tailwind CSS · Web Push (VAPID) ·
-Paystack. No demo or hardcoded data — every account, ride and payment is a
-real user record; the campus directory is the verified university register.
+Paystack / Flutterwave. No demo or hardcoded data — every account, ride and
+payment is a real user record; the campus directory is the verified
+university register.
 
 ## Quick start (local)
 
@@ -59,8 +61,37 @@ See [.env.example](.env.example). Summary:
 | `AUTH_SECRET` | session signing secret — `openssl rand -hex 32` |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Web Push keypair (generation command in `.env.example`) |
 | `RD_OWNER_CODE` | one-time claim code for the Owner & Developer Console |
-| `PAYSTACK_SECRET_KEY` | live payments; empty = simulate mode |
+| `PAYSTACK_SECRET_KEY` | live payments via Paystack (Option A) |
+| `FLUTTERWAVE_SECRET_KEY` / `FLUTTERWAVE_SECRET_HASH` | live payments via Flutterwave (Option B — hash is set in the Flutterwave webhook settings) |
+| `PAYMENT_GATEWAY` | optional `paystack` \| `flutterwave` — force one when both keys exist |
 | `SITE_URL` | public origin of this deployment (canonical URLs, sitemap, robots) |
+
+## Payments — Paystack or Flutterwave (either one, zero code changes)
+
+Both Nigerian gateways are fully integrated behind one flow: initialize →
+hosted checkout → signed webhook → server-side re-verification → seat
+confirmation. **Pick either by setting its key in the environment — nothing
+else changes.** With no key the app runs in a clearly-labelled simulate mode.
+
+**Option A · Paystack**
+1. Dashboard → Settings → API Keys & Webhooks → copy the **secret key**.
+2. Set `PAYSTACK_SECRET_KEY=sk_live_…`.
+3. Webhook URL: `https://<your-domain>/api/payments/webhook`.
+
+**Option B · Flutterwave**
+1. Dashboard → Settings → API Keys → copy the **secret key**.
+2. Generate a strong random hash: `openssl rand -hex 24`.
+3. Set `FLUTTERWAVE_SECRET_KEY=FLWSECK-…` **and**
+   `FLUTTERWAVE_SECRET_HASH=<that same hash>`.
+4. Dashboard → Settings → Webhooks → URL
+   `https://<your-domain>/api/payments/webhook`, **Secret hash** = the same
+   string (Flutterwave echoes it in the `verif-hash` header, which the
+   webhook verifies timing-safely before re-querying the verify endpoint).
+
+If both keys are set, `PAYMENT_GATEWAY=paystack|flutterwave` forces one
+(default: Paystack). The rider-facing checkout is the gateway's own hosted
+page (card / transfer / USSD / NQR), so PCI scope stays with the gateway and
+no card data ever touches CampusRide servers.
 
 ## Deploy to Vercel
 

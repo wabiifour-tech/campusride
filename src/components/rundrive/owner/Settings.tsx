@@ -94,10 +94,12 @@ export function SystemSettings() {
       <Panel>
         <SectionHead title="Environment" />
         <Hint>
-          Payment gateway: Paystack integration is preserved — this deployment runs in simulate
-          mode (no secret key on the server); production with PAYSTACK_SECRET_KEY verifies every
-          transaction server-side through the signed webhook. Owner access is provisioned only
-          through the server-held owner code — never from ordinary registration.
+          Payment gateway: Paystack AND Flutterwave are both integrated — pick either by
+          setting its secret key (PAYSTACK_SECRET_KEY or FLUTTERWAVE_SECRET_KEY +
+          FLUTTERWAVE_SECRET_HASH). This deployment runs in simulate mode (no key on the
+          server); production verifies every transaction server-side through the signed
+          webhook. Owner access is provisioned only through the server-held owner code —
+          never from ordinary registration.
         </Hint>
       </Panel>
     </>

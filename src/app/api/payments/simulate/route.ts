@@ -3,19 +3,21 @@ import { db } from '@/lib/db'
 import { emitUpdate } from '@/lib/rundrive/emit'
 import { getSession } from '@/lib/rundrive/auth'
 import { settlePaymentSuccess } from '@/lib/rundrive/settle'
+import { anyGatewayConfigured } from '@/lib/rundrive/gateway'
 
 // POST /api/payments/simulate — gateway-less settlement for servers WITHOUT
-// a Paystack key (development / demo deployments). It stands in for the
-// "rider completed the gateway checkout" step and runs the SAME server-side
-// settlement as the production webhook: seat re-verification, platform fee,
-// driver payout, atomic confirmation.
+// a payment gateway key (development / demo deployments). It stands in for
+// the "rider completed the gateway checkout" step and runs the SAME
+// server-side settlement as the production webhook: seat re-verification,
+// platform fee, driver payout, atomic confirmation.
 //
-// Security: hard-disabled (501) whenever PAYSTACK_SECRET_KEY is configured —
-// production money always flows through the real gateway + signed webhook.
+// Security: hard-disabled (501) whenever a gateway key (Paystack OR
+// Flutterwave) is configured — production money always flows through the
+// real gateway + signed webhook.
 export async function POST(req: NextRequest) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: 'sign in first' }, { status: 401 })
-  if (process.env.PAYSTACK_SECRET_KEY) {
+  if (anyGatewayConfigured()) {
     return NextResponse.json({ error: 'payments are gateway-verified on this server' }, { status: 501 })
   }
   try {

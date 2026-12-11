@@ -3,17 +3,19 @@ import { db } from '@/lib/db'
 import { emitUpdate } from '@/lib/rundrive/emit'
 import { getSession } from '@/lib/rundrive/auth'
 import { getPlatformSettings, platformFeeWithSettings } from '@/lib/rundrive/settings'
+import { activeGateway, initializePayment } from '@/lib/rundrive/gateway'
 import type { TripType } from '@/lib/rundrive/types'
 
 // POST /api/payments/init — initialise a platform payment for a RESERVED
 // seat (or charter booking) held by the authenticated rider.
 //
 // All transportation payments pass through the platform — cash or direct
-// transfers to the driver are not part of the booking flow. The Paystack
-// SECRET KEY never leaves the server (it lives in .env). The browser only
-// ever receives an authorization URL. A seat is confirmed ONLY after the
-// signed webhook + server-side verification records success (or, on servers
-// without a gateway key, the gateway-less dev settlement endpoint).
+// transfers to the driver are not part of the booking flow. The gateway
+// SECRET KEY never leaves the server (it lives in .env); the browser only
+// ever receives a hosted-checkout URL (Paystack authorization_url or
+// Flutterwave payment link). A seat is confirmed ONLY after the signed
+// webhook + server-side verification records success (or, on servers without
+// any gateway key, the gateway-less dev settlement endpoint).
 export async function POST(req: NextRequest) {
   const session = await getSession()
   if (!session) return NextResponse.json({ error: 'sign in first' }, { status: 401 })
@@ -66,37 +68,35 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    const secret = process.env.PAYSTACK_SECRET_KEY
-    if (!secret) {
+    const gateway = activeGateway()
+    if (!gateway) {
       // Gateway-less servers (e.g. this deployment) settle through the
-      // clearly-scoped dev endpoint instead — production must configure
-      // PAYSTACK_SECRET_KEY, which disables that endpoint entirely.
+      // clearly-scoped dev endpoint instead — production must configure a
+      // gateway key (Paystack or Flutterwave), which disables that endpoint.
       return NextResponse.json({ ok: true, simulated: true, reference, amount })
     }
 
-    const res = await fetch('https://api.paystack.co/transaction/initialize', {
-      method: 'POST',
-      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        email: `${session.user.name.replace(/[^a-zA-Z0-9]/g, '.').toLowerCase()}@rundrive.campus`,
-        amount: amount * 100, // kobo
-        currency: 'NGN',
-        reference,
-        metadata: {
-          rideId: ride.id,
-          passengerId: passenger.id,
-          userId: session.user.id,
-          custom: 'campusride',
-        },
-      }),
+    const result = await initializePayment(gateway, {
+      reference,
+      amount,
+      email: `${session.user.name.replace(/[^a-zA-Z0-9]/g, '.').toLowerCase()}@rundrive.campus`,
+      name: session.user.name,
+      description: `CampusRide fare — ${ride.fromLabel} → ${ride.toLabel}`,
+      metadata: {
+        rideId: ride.id,
+        passengerId: passenger.id,
+        userId: session.user.id,
+      },
     })
-    const data = await res.json()
-    if (!res.ok || !data?.data?.authorization_url) {
-      await db.payment.update({ where: { reference }, data: { status: 'failed', gatewayStatus: 'init-failed' } })
-      return NextResponse.json({ error: 'gateway rejected the transaction' }, { status: 502 })
+    if ('error' in result) {
+      await db.payment.update({
+        where: { reference },
+        data: { status: 'failed', gatewayStatus: 'init-failed' },
+      })
+      return NextResponse.json({ error: result.error }, { status: 502 })
     }
     await emitUpdate()
-    return NextResponse.json({ ok: true, authorizationUrl: data.data.authorization_url, reference })
+    return NextResponse.json({ ok: true, authorizationUrl: result.url, reference })
   } catch {
     return NextResponse.json({ error: 'failed to initialise payment' }, { status: 500 })
   }
