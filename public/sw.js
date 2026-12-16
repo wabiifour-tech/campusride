@@ -4,7 +4,7 @@
  * Registered from the main page (registration itself never asks for
  * permission — only the explicit "Enable Notifications" button does).
  *
- * Caching model (v2):
+ * Caching model (v3):
  *   - Install: precaches the app shell (/, manifest, icons, logo) so the
  *     installed app can start offline right after the first visit.
  *   - Navigations: network-first (users always get the freshest build when
@@ -20,7 +20,7 @@
  * it) and shows a persistent system notification via showNotification().
  */
 
-const VERSION = 'v2'
+const VERSION = 'v3'
 const SHELL_CACHE = `rundrive-shell-${VERSION}`
 const RUNTIME_CACHE = `rundrive-runtime-${VERSION}`
 
@@ -36,6 +36,7 @@ const APP_SHELL = [
   '/icon-512.png',
   '/icon-maskable-192.png',
   '/icon-maskable-512.png',
+  '/apple-touch-icon.png',
   '/logo.svg',
 ]
 

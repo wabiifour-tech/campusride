@@ -50,6 +50,13 @@ export async function generateMetadata(): Promise<Metadata> {
     applicationName: "CampusRide",
     // PWA: makes CampusRide installable (Add to Home Screen / Install app).
     manifest: "/manifest.webmanifest",
+    // iOS treats the web app like a native app when launched from the home
+    // screen (full screen, no Safari chrome, safe-area aware).
+    appleWebApp: {
+      capable: true,
+      title: "CampusRide",
+      statusBarStyle: "default",
+    },
     // The homepage is the one public page — explicitly indexable.
     robots: { index: true, follow: true },
     alternates: { canonical: "/" },
@@ -58,13 +65,30 @@ export async function generateMetadata(): Promise<Metadata> {
         "9Uzx0LurOhY2RdH3H4KJivTx4K7NLOhv4UUEm9naZUY",
         "EcyvFQMWhTvPT07Z-Haukk86nl-z8uAlEJVdg8Dj8UE",
       ],
+      // Older iOS (13–15) reads this legacy meta for full-screen home-screen
+      // apps; iOS 15.4+ and all modern browsers use the manifest instead.
+      "apple-mobile-web-app-capable": "yes",
     },
     icons: {
+      // Full PWA icon set: launchers request different sizes depending on
+      // the device (Android home screen, notification badge, desktop
+      // shortcut). Every size ships so no browser has to scale a lossy one.
       icon: [
+        { url: "/icon-48.png", sizes: "48x48", type: "image/png" },
+        { url: "/icon-72.png", sizes: "72x72", type: "image/png" },
+        { url: "/icon-96.png", sizes: "96x96", type: "image/png" },
+        { url: "/icon-128.png", sizes: "128x128", type: "image/png" },
+        { url: "/icon-144.png", sizes: "144x144", type: "image/png" },
+        { url: "/icon-152.png", sizes: "152x152", type: "image/png" },
+        { url: "/icon-167.png", sizes: "167x167", type: "image/png" },
+        { url: "/icon-180.png", sizes: "180x180", type: "image/png" },
         { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+        { url: "/icon-256.png", sizes: "256x256", type: "image/png" },
+        { url: "/icon-384.png", sizes: "384x384", type: "image/png" },
         { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
       ],
-      apple: [{ url: "/icon-192.png", sizes: "192x192" }],
+      // 180×180 opaque icon for iOS/iPadOS home screens.
+      apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
     },
     openGraph: {
       title: "CampusRide | Student Transportation and Ride Booking Platform",

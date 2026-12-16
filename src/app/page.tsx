@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { Bell, Download, Moon, Sun, X } from 'lucide-react'
+import { Bell, Moon, Sun } from 'lucide-react'
 import MapView from '@/components/rundrive/MapView'
 import RiderPanel from '@/components/rundrive/RiderPanel'
 import DriverPanel from '@/components/rundrive/DriverPanel'
@@ -11,6 +11,7 @@ import AdminPanel from '@/components/rundrive/AdminPanel'
 import OwnerPanel from '@/components/rundrive/OwnerPanel'
 import { Btn, Hint, Panel } from '@/components/rundrive/ui'
 import CampusRideLogo from '@/components/rundrive/Logo'
+import InstallManager, { isIosNotStandalone } from '@/components/rundrive/InstallManager'
 import Hero from '@/components/rundrive/Hero'
 import { km, slug } from '@/lib/rundrive/geo'
 import type { LandmarkDTO, Pos, RideDTO, StateDTO, TripType } from '@/lib/rundrive/types'
@@ -27,29 +28,6 @@ const urlB64ToUint8Array = (b64: string) => {
   const base64 = (b64 + padding).replace(/-/g, '+').replace(/_/g, '/')
   const raw = atob(base64)
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)))
-}
-
-// ---- PWA install (Add to Home Screen / Install app) ----
-// The browser's install event: captured so CampusRide can offer Install in
-// its own UI instead of Chrome's generic mini-infobar. iOS Safari never
-// fires it — those users get the manual steps hint instead.
-type InstallPromptEvent = Event & {
-  prompt: () => Promise<void>
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
-}
-
-// Apple delivers web push on iPhone ONLY to Home Screen installed apps —
-// show those users the required install steps.
-const needsIosInstallHint = () => {
-  if (typeof navigator === 'undefined') return false
-  const ua = navigator.userAgent
-  const ios =
-    /iPad|iPhone|iPod/.test(ua) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  const standalone =
-    window.matchMedia?.('(display-mode: standalone)').matches ||
-    (navigator as unknown as { standalone?: boolean }).standalone === true
-  return ios && !standalone
 }
 
 type DeviceSub = 'checking' | 'enabled' | 'off' | 'denied' | 'unsupported'
@@ -171,13 +149,6 @@ export default function Home() {
   const [deviceSub, setDeviceSub] = useState<DeviceSub>('checking')
   const [pushSettings, setPushSettings] = useState<PushSettings | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
-  // ---- PWA install state ----
-  // installEvt: the browser is ready to show its install dialog.
-  // standaloneMode: already running as an installed app.
-  // installDismissed: the user closed the banner (sticky via localStorage).
-  const [installEvt, setInstallEvt] = useState<InstallPromptEvent | null>(null)
-  const [standaloneMode, setStandaloneMode] = useState(false)
-  const [installDismissed, setInstallDismissed] = useState(false)
   // Server-time timestamp: done-but-unrated rides created BEFORE this moment
   // have already been dealt with on the completion card (rated, "Done", or
   // the automatic return fired), so they no longer count as an active ride
@@ -268,41 +239,6 @@ export default function Home() {
       .catch(() => setDeviceSub('off'))
   }, [])
 
-  // ---- PWA install: capture the browser's install prompt so the app can
-  // offer "Install" in its own UI (Chrome/Edge/Android). iOS Safari never
-  // fires beforeinstallprompt — those users get the manual steps hint.
-  // Hidden entirely once the app runs installed (display-mode: standalone)
-  // or the user dismissed the banner.
-  useEffect(() => {
-    const mq = window.matchMedia?.('(display-mode: standalone)')
-    const isStandalone = () =>
-      (mq?.matches ?? false) ||
-      (navigator as unknown as { standalone?: boolean }).standalone === true
-    setStandaloneMode(isStandalone())
-    const onModeChange = () => setStandaloneMode(isStandalone())
-    mq?.addEventListener?.('change', onModeChange)
-
-    setInstallDismissed(readLS('rd_install_hide') === '1')
-
-    const onBeforeInstall = (e: Event) => {
-      // Suppress the browser's own mini-infobar; CampusRide shows its banner.
-      e.preventDefault()
-      setInstallEvt(e as InstallPromptEvent)
-    }
-    const onInstalled = () => {
-      setInstallEvt(null)
-      setStandaloneMode(true)
-      toast('CampusRide installed on this device.')
-    }
-    window.addEventListener('beforeinstallprompt', onBeforeInstall)
-    window.addEventListener('appinstalled', onInstalled)
-    return () => {
-      window.removeEventListener('beforeinstallprompt', onBeforeInstall)
-      window.removeEventListener('appinstalled', onInstalled)
-      mq?.removeEventListener?.('change', onModeChange)
-    }
-  }, [toast])
-
   // ---- state fetching (signed server session identifies the viewer) ----
   // The token travels as an httpOnly cookie when the browser allows it,
   // and as an Authorization bearer header when cookies are blocked
@@ -314,24 +250,8 @@ export default function Home() {
     return fetch(url, { ...init, headers: h })
   }, [])
 
-  // Show the browser's native install dialog (one shot: after prompt()
-  // resolves, the event cannot be reused — a new one fires on next load).
-  const installApp = useCallback(async () => {
-    if (!installEvt) return
-    const evt = installEvt
-    setInstallEvt(null)
-    try {
-      await evt.prompt()
-      await evt.userChoice // 'accepted' → appinstalled fires and toasts
-    } catch {
-      /* the dialog failing to open is not fatal */
-    }
-  }, [installEvt])
-
-  const dismissInstall = useCallback(() => {
-    setInstallDismissed(true)
-    writeLS('rd_install_hide', '1')
-  }, [])
+  // PWA installation (native prompt + per-device manual guide) is fully
+  // encapsulated in <InstallManager />.
 
   const fetchState = useCallback(async () => {
     try {
@@ -1212,7 +1132,7 @@ export default function Home() {
                 </Btn>
               )
             )}
-            {needsIosInstallHint() && (
+            {isIosNotStandalone() && (
               <Hint>
                 On iPhone: tap Share → “Add to Home Screen”, open CampusRide from
                 your Home Screen, then enable notifications — Apple requires
@@ -1250,50 +1170,12 @@ export default function Home() {
           </Panel>
         )}
 
-        {/* PWA install offer. Browsers that expose the install prompt
-            (Chrome/Edge/Android) get a one-tap Install button; iPhone/iPad
-            users get the manual Add to Home Screen steps. Hidden once the
-            app runs installed (standalone) or the user dismissed it. */}
-        {!standaloneMode && !installDismissed && (installEvt || needsIosInstallHint()) && (
-          <div
-            className="mt-3 rounded-2xl border px-3 pt-3 pb-3"
-            style={{ background: 'var(--rd-card)', borderColor: 'var(--rd-line)' }}
-          >
-            <div className="flex items-center gap-3">
-              <span
-                aria-hidden="true"
-                className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
-                style={{ background: 'var(--rd-brand)', color: 'var(--rd-onbrand)' }}
-              >
-                <Download size={18} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[14px] font-semibold leading-tight" style={{ color: 'var(--rd-ink)' }}>
-                  Install the CampusRide app
-                </div>
-              </div>
-              <button
-                type="button"
-                aria-label="Dismiss install offer"
-                onClick={dismissInstall}
-                className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
-                style={{ color: 'var(--rd-mut)' }}
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <div className="text-[12px] leading-snug mt-2" style={{ color: 'var(--rd-mut)' }}>
-              {installEvt
-                ? 'Full-screen app that keeps you connected on campus — works offline, alerts you the moment a ride changes.'
-                : 'On iPhone/iPad: tap Share, then “Add to Home Screen”.'}
-            </div>
-            {installEvt && (
-              <Btn className="w-full mt-2" onClick={installApp}>
-                Install
-              </Btn>
-            )}
-          </div>
-        )}
+        {/* PWA install manager: native install prompt where the browser
+            offers it (Chrome/Edge/Samsung/Brave…), exact per-device manual
+            steps everywhere else (iPhone/iPad Safari, macOS Safari, Mi
+            Browser, Firefox Android…), installed-app detection, sticky
+            dismissal and lightweight install diagnostics. */}
+        <InstallManager />
 
         {/* Live map */}
         <MapView
