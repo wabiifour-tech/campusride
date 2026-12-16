@@ -92,7 +92,11 @@ function detectOS(ua: string): OS {
 
 function detectBrowser(ua: string): Browser {
   if (/SamsungBrowser\//.test(ua)) return 'samsung'
-  if (/MiuiBrowser\//.test(ua) || /Mi Browser/.test(ua)) return 'mi'
+  // Xiaomi's system browser (Redmi / POCO / MIUI / HyperOS). The UA token
+  // varies by version: older builds report "MiuiBrowser/", newer HyperOS
+  // builds "MiBrowser/" or "XiaoMi/MiBrowser". All variants must map to
+  // the Redmi-calibrated guide, never to the generic Chrome steps.
+  if (/(MiuiBrowser|MiBrowser|XiaoMi\/MiBrowser)\//.test(ua) || /Mi Browser/.test(ua)) return 'mi'
   if (/YaBrowser\//.test(ua)) return 'yandex'
   if (/OPR\/|Opera/.test(ua)) return 'opera'
   if (/Edg(e|A|iOS)?\//.test(ua)) return 'edge'
