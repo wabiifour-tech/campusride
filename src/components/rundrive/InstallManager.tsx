@@ -27,7 +27,7 @@
 // window.__campusrideInstallDiagnostics().
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCircle2, ChevronRight, Download, Smartphone, X } from 'lucide-react'
+import { Bookmark, CheckCircle2, ChevronRight, Download, Globe, Info, LayoutGrid, Menu, PlusCircle, RefreshCw, Share2, Smartphone, X } from 'lucide-react'
 import CampusRideLogo from '@/components/rundrive/Logo'
 import { Btn, SmallBtn } from '@/components/rundrive/ui'
 
@@ -159,10 +159,28 @@ const LABEL_BROWSER: Record<Browser, string> = {
   unknown: 'browser',
 }
 
-// ---- per-environment manual install steps (§5) ---------------------------
+// ---- per-environment manual install steps (§5/§6) -------------------------
 // Only procedures that actually exist on that browser/OS combination.
+// Each guide carries a small illustration icon per step (menu, share,
+// add…) so the steps read at a glance on small screens.
 
-type Guide = { heading: string; steps: string[]; note?: string }
+type StepIcon = 'menu' | 'share' | 'add' | 'check' | 'download' | 'apps' | 'file' | 'globe' | 'update' | 'info' | 'bookmark'
+
+const STEP_ICONS: Record<StepIcon, typeof Menu> = {
+  menu: Menu,
+  share: Share2,
+  add: PlusCircle,
+  check: CheckCircle2,
+  download: Download,
+  apps: LayoutGrid,
+  file: Menu, // File-menu step, drawn as a menu
+  globe: Globe,
+  update: RefreshCw,
+  info: Info,
+  bookmark: Bookmark,
+}
+
+type Guide = { heading: string; steps: string[]; icons?: StepIcon[]; note?: string }
 
 function guideFor(env: Env): Guide {
   const { os, browser, safariMajor } = env
@@ -177,6 +195,7 @@ function guideFor(env: Env): Guide {
             'Tap “Add page to”, then choose “Home screen”.',
             'Tap “Add” — the CampusRide icon appears on your home screen.',
           ],
+          icons: ['menu', 'add', 'check'],
         }
       case 'firefox':
         return {
@@ -186,15 +205,18 @@ function guideFor(env: Env): Guide {
             'Tap “Install” (or “Add to Home screen” on older versions).',
             'Confirm — the CampusRide icon appears on your home screen.',
           ],
+          icons: ['menu', 'add', 'check'],
         }
       case 'mi':
         return {
-          heading: 'Android · Mi Browser',
+          heading: 'Android · Mi Browser (Redmi / MIUI / HyperOS)',
           steps: [
             'Open the ☰ menu at the bottom of Mi Browser.',
-            'Tap “Add to home screen” (called “Add shortcut” on some versions).',
-            'Confirm — the CampusRide icon appears on your home screen.',
+            'Tap “Add to home screen” if your version shows it (older versions call it “Add shortcut”).',
+            'No such option? Your Mi Browser version does not support installing web apps — open this page in Chrome instead and install from there.',
           ],
+          icons: ['menu', 'add', 'globe'],
+          note: 'Mi Browser’s install support varies by MIUI/HyperOS and browser version; Chrome on the same Redmi device gives the full app-like CampusRide experience with notifications.',
         }
       case 'edge':
         return {
@@ -204,6 +226,7 @@ function guideFor(env: Env): Guide {
             'Tap “Add to phone”, then “Install”.',
             'Confirm — the CampusRide icon appears on your home screen.',
           ],
+          icons: ['menu', 'add', 'check'],
         }
       case 'opera':
         return {
@@ -213,6 +236,7 @@ function guideFor(env: Env): Guide {
             'Tap “Add to” → “Home screen”.',
             'Confirm — the CampusRide icon appears on your home screen.',
           ],
+          icons: ['menu', 'add', 'check'],
         }
       default:
         // Chrome, Brave, Vivaldi, Yandex, generic Chromium
@@ -223,6 +247,7 @@ function guideFor(env: Env): Guide {
             'Tap “Install app” (or “Add to Home screen”).',
             'Tap “Install” — the CampusRide icon appears on your home screen.',
           ],
+          icons: ['menu', 'add', 'check'],
         }
     }
   }
@@ -236,6 +261,7 @@ function guideFor(env: Env): Guide {
           'Scroll down and tap “Add to Home Screen”.',
           'Tap “Add” — CampusRide appears on your home screen with its own icon.',
         ],
+        icons: ['share', 'add', 'check'],
         note: 'On iPhone, CampusRide notifications only work in the installed app — after installing, open it from your home screen.',
       }
     }
@@ -246,6 +272,22 @@ function guideFor(env: Env): Guide {
         'Tap this browser’s ⋯ menu and choose “Open in Safari” (or copy this page’s link into Safari).',
         'In Safari: tap Share → “Add to Home Screen” → “Add”.',
       ],
+      icons: ['info', 'share', 'add'],
+    }
+  }
+
+  // Desktop Firefox cannot install web apps on ANY desktop OS — say so
+  // honestly (with the Chrome alternative and bookmark fallback) instead of
+  // showing Chrome steps that cannot work there.
+  if ((os === 'windows' || os === 'macos' || os === 'linux') && browser === 'firefox') {
+    return {
+      heading: `${LABEL_OS[os]} · Firefox`,
+      steps: [
+        'Firefox on desktop does not support installing web apps.',
+        'Use a Chromium-based browser (Chrome, Edge, Brave, Vivaldi) here for the full app experience.',
+        'Until then, bookmark CampusRide (Ctrl+D / ⌘D) and use it as a website.',
+      ],
+      icons: ['info', 'globe', 'bookmark'],
     }
   }
 
@@ -258,6 +300,7 @@ function guideFor(env: Env): Guide {
           'Click “Apps”, then “Install this site as an app”.',
           'Click “Install” — CampusRide gets its own window, taskbar icon and Start-menu entry.',
         ],
+        icons: ['menu', 'apps', 'check'],
       }
     }
     return {
@@ -267,6 +310,7 @@ function guideFor(env: Env): Guide {
         'Click “Install CampusRide”.',
         'CampusRide opens in its own window — find it in your Start menu.',
       ],
+      icons: ['download', 'add', 'check'],
     }
   }
 
@@ -280,6 +324,7 @@ function guideFor(env: Env): Guide {
               'Click “Add to Dock…”.',
               'Click “Add” — CampusRide appears in your Dock with its own window.',
             ],
+            icons: ['file', 'add', 'check'],
           }
         : {
             heading: 'macOS · Safari',
@@ -288,6 +333,7 @@ function guideFor(env: Env): Guide {
               'Update macOS/Safari, or use Chrome or Edge here for the full app experience.',
               'Until then, you can bookmark CampusRide (⌘D) and use it as a website.',
             ],
+            icons: ['info', 'update', 'bookmark'],
           }
     }
     return {
@@ -297,20 +343,11 @@ function guideFor(env: Env): Guide {
         'Click “Install CampusRide” (Edge: “Install this site as an app”).',
         'CampusRide opens in its own window — it lives in Launchpad and can be kept in the Dock.',
       ],
+      icons: ['download', 'add', 'check'],
     }
   }
 
   if (os === 'linux') {
-    if (browser === 'firefox') {
-      return {
-        heading: 'Linux · Firefox',
-        steps: [
-          'Firefox on desktop does not support installing web apps.',
-          'Use a Chromium-based browser (Chrome, Edge, Brave, Vivaldi) here for the full app experience.',
-          'Until then, bookmark CampusRide (Ctrl+D) and use it as a website.',
-        ],
-      }
-    }
     return {
       heading: `Linux · ${LABEL_BROWSER[browser]}`,
       steps: [
@@ -318,6 +355,7 @@ function guideFor(env: Env): Guide {
         'Click “Install CampusRide…” (newer versions: “Save and share” → “Install page as app”, or “More tools” → “Create shortcut…” with “Open as window” ticked).',
         'CampusRide opens in its own window and appears in your app launcher.',
       ],
+      icons: ['menu', 'add', 'check'],
     }
   }
 
@@ -328,6 +366,7 @@ function guideFor(env: Env): Guide {
       'Look for “Install app”, “Add to Home screen” or “Add to Dock”.',
       'Confirm — the CampusRide icon is added to your home screen or launcher.',
     ],
+    icons: ['menu', 'add', 'check'],
   }
 }
 
@@ -706,20 +745,31 @@ export default function InstallManager() {
                   {guide.heading}
                 </div>
                 <ol className="m-0 mt-2 p-0 list-none">
-                  {guide.steps.map((s, i) => (
-                    <li key={i} className="flex gap-2.5 items-start mb-2">
-                      <span
-                        aria-hidden="true"
-                        className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[11px] font-bold mt-0.5"
-                        style={{ background: 'var(--rd-brand)', color: 'var(--rd-onbrand)' }}
-                      >
-                        {i + 1}
-                      </span>
-                      <span className="text-[14px] leading-snug" style={{ color: 'var(--rd-ink)' }}>
-                        {s}
-                      </span>
-                    </li>
-                  ))}
+                  {guide.steps.map((s, i) => {
+                    const StepIcon = guide.icons?.[i] ? STEP_ICONS[guide.icons[i]] : null
+                    return (
+                      <li key={i} className="flex gap-2.5 items-start mb-2">
+                        <span
+                          aria-hidden="true"
+                          className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 text-[11px] font-bold mt-0.5"
+                          style={{ background: 'var(--rd-brand)', color: 'var(--rd-onbrand)' }}
+                        >
+                          {i + 1}
+                        </span>
+                        <span className="text-[14px] leading-snug min-w-0" style={{ color: 'var(--rd-ink)' }}>
+                          {StepIcon && (
+                            <StepIcon
+                              size={15}
+                              aria-hidden="true"
+                              className="inline-block align-[-2px] mr-1.5 shrink-0"
+                              style={{ color: 'var(--rd-acc)' }}
+                            />
+                          )}
+                          {s}
+                        </span>
+                      </li>
+                    )
+                  })}
                 </ol>
                 {guide.note && (
                   <p className="text-[12px] leading-snug m-0 mt-1" style={{ color: 'var(--rd-mut)' }}>
@@ -743,6 +793,11 @@ export default function InstallManager() {
                       No install option in the menu? Update your browser, or use{' '}
                       <b>Chrome</b> or <b>Edge</b> (Android, Windows, macOS, Linux) or{' '}
                       <b>Safari</b> (iPhone, iPad, macOS 17+).
+                    </li>
+                    <li>
+                      On Redmi/Xiaomi (MIUI/HyperOS): if Mi Browser shows no “Add to home
+                      screen” option, that version doesn’t support installing web apps —
+                      install with <b>Chrome</b> on the same phone instead.
                     </li>
                     <li>
                       Already installed? Launch CampusRide from your home screen or app
