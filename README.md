@@ -124,7 +124,7 @@ git remote add origin git@github.com:<you>/campusride.git
 git push -u origin main
 ```
 
-The repo ships with a clean single-commit history and no secrets: `.env`,
+The repo ships clean and secret-free: `.env`,
 databases, owner codes and build artifacts are all gitignored
 (see [.gitignore](.gitignore)). `.env.example` documents every variable.
 
