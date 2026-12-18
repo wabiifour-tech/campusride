@@ -29,6 +29,7 @@ db/.auth_secret
 db/.vapid_public
 db/.vapid_private
 db/.owner_code
+prisma/*.db
 
 # zcode site packaging
 /.zcode-site/
@@ -48,6 +49,12 @@ server.log
 agent-ctx/
 __pycache__/
 *.pyc
+
+# agent workspace infrastructure — used by the development sandbox,
+# irrelevant to the app and to GitHub/Vercel (kept on disk, untracked)
+skills/
+.zscripts/
+mini-services/
 
 # misc
 .DS_Store
