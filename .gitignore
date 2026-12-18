@@ -55,6 +55,7 @@ __pycache__/
 skills/
 .zscripts/
 mini-services/
+tests/
 
 # misc
 .DS_Store
