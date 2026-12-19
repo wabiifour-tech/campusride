@@ -5,7 +5,7 @@ import fs from 'fs'
 const BASE = 'http://localhost:3000'
 const SHOTS = '/home/z/my-project/download/slides/shots'
 const VIDEOS = '/home/z/my-project/download'
-const OWNER_CODE = 'e9c238846343b3c4b704666cec48fa33ce643b9c5963899a'
+const OWNER_CODE = ''
 
 const b = await pw.chromium.launch()
 const log = (...a) => console.log('[cap2]', ...a)
