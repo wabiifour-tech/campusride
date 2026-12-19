@@ -89,13 +89,12 @@ await rp.getByRole('button', { name: /Request charter/i }).click()
 await wait(2500)
 log('charter requested')
 
-// driver accepts (poll)
+// driver accepts (poll — reload the driver panel each round so state is fresh)
 let accepted = false
-for (let i = 0; i < 6; i++) {
+for (let i = 0; i < 8; i++) {
+  if (i > 0) { await dp.reload({ waitUntil: 'domcontentloaded' }); await wait(2200) }
   const acc = dp.getByRole('button', { name: /Accept ₦\d+/ }).first()
-  if (await acc.count()) { await acc.click(); accepted = true; log('driver accepted'); break }
-  if (i === 2) await dp.reload({ waitUntil: 'domcontentloaded' })
-  await wait(3000)
+  if (await acc.count()) { await acc.click(); accepted = true; log('driver accepted (round', i, ')'); break }
 }
 // rider sees the driver's offer → accept (poll UI)
 if (!(await waitForText(rp, /Accept ₦450|Demo Driver|Accept/, 25000))) log('WARN offer not visible:', (await buttons(rp)).join(' | '))

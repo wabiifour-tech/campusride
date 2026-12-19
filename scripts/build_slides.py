@@ -198,7 +198,7 @@ S[7] = page(7, '5 · Driver Journey — Live Recording', """
 <div style="display:flex; align-items:center; margin-top:12px;">
 <span class="num">5</span><p style="font-size:17px;">Trip started → travelling → completed</p></div>
 <div style="display:flex; align-items:center; margin-top:12px;">
-<span class="num">6</span><p style="font-size:17px;">Transaction history shows ₦1,350 in fares, ₦1,290 after platform fees</p></div>
+<span class="num">6</span><p style="font-size:17px;">Transaction history shows ₦900 in fares, ₦860 after platform fees</p></div>
 <p style="margin-top:18px;">The driver panel is where earnings and accountability live:
 each journey carries a reference code, a timestamp and a passenger record.</p></div>
 """)
@@ -266,10 +266,10 @@ S[11] = page(11, '9 · Financial Summary — The Live Ledger', """
 <h3>Demo driver ledger (as recorded)</h3>
 <table>
 <tr><th>Item</th><th>Amount</th></tr>
-<tr><td>Completed charter journeys</td><td>3 × ₦450</td></tr>
-<tr><td>Gross fares collected</td><td>₦1,350</td></tr>
-<tr><td>Platform fees (3 × ₦20)</td><td>₦60</td></tr>
-<tr><td>Net paid to driver</td><td class="green">₦1,290</td></tr>
+<tr><td>Completed charter journeys</td><td>2 × ₦450</td></tr>
+<tr><td>Gross fares collected</td><td>₦900</td></tr>
+<tr><td>Platform fees (2 × ₦20)</td><td>₦40</td></tr>
+<tr><td>Net paid to driver</td><td class="green">₦860</td></tr>
 <tr><td>Driver share of fares</td><td class="gold">95.6%</td></tr>
 <tr><td>Cancelled requests</td><td>₦0 charged</td></tr>
 </table></div>
@@ -364,7 +364,7 @@ h1 { position:absolute; left:90px; top:190px; width:1100px; margin:0; font-size:
 live recordings and a real financial ledger.</div>
 <div class="pts">
 · Rider and driver journeys recorded on the running platform<br>
-· ₦1,350 in real fares settled — 95.6% to the driver, ₦60 to the platform<br>
+· ₦900 in real fares settled — 95.6% to the driver, ₦40 to the platform<br>
 · Ready to deploy at campus scale, ready to onboard new institutions
 </div>
 <div class="foot">CampusRide · Submission to The World Organization · December 2026</div>

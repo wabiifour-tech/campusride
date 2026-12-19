@@ -41,7 +41,7 @@ if not driver.get('ok'):
         'mode': 'signup', 'role': 'driver'})
 print('[setup] driver:', 'ok' if driver.get('ok') else driver)
 
-reg = post('/api/drivers', {'vehicle': 'keke', 'plate': 'EDE 214 RU',
+reg = post('/api/drivers', {'vehicle': 'Keke', 'plate': 'EDE 214 RU',
     'vehicleModel': 'TVS King', 'vehicleColour': 'Yellow',
     'bankName': 'Demo Bank', 'accountNumber': '0123456789',
     'accountName': 'Demo Driver'}, token=driver.get('token'))
@@ -63,5 +63,5 @@ if row:
               token=admin.get('token'))
     print('[setup] driver %s approved:' % did, ap if isinstance(ap, dict) and ap.get('error') else 'ok')
 else:
-    print('[setup] no drivers found:', str(dr)[:200])
+    print('[setup] no drivers found in DB')
 print('[setup] DONE')
