@@ -212,7 +212,11 @@ export async function POST(req: NextRequest) {
     const res = NextResponse.json({ ok: true, token, isAdmin })
     res.cookies.set(sessionCookie(token))
     return res
-  } catch {
-    return NextResponse.json({ error: 'Login failed' }, { status: 500 })
+  } catch (e) {
+    console.error('[auth] login failed:', e)
+    return NextResponse.json(
+      { error: 'Login failed: ' + (e instanceof Error ? e.message : String(e)) },
+      { status: 500 }
+    )
   }
 }

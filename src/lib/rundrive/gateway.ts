@@ -100,11 +100,15 @@ export async function initializePayment(
     })
     const data = await res.json()
     if (!res.ok || data?.status !== 'success' || !data?.data?.link) {
-      return { error: 'gateway rejected the transaction' }
+      const detail =
+        typeof data?.message === 'string' ? data.message : JSON.stringify(data).slice(0, 200)
+      console.error('[gateway] Flutterwave rejected:', res.status, detail)
+      return { error: 'gateway rejected the transaction: ' + detail }
     }
     return { url: data.data.link as string }
-  } catch {
-    return { error: 'gateway unreachable' }
+  } catch (e) {
+    console.error('[gateway] Flutterwave unreachable:', e)
+    return { error: 'gateway unreachable: ' + (e instanceof Error ? e.message : String(e)) }
   }
 }
 

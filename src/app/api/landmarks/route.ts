@@ -78,13 +78,14 @@ const toDTO = (l: LandmarkRow) => ({
 // Signed-in administrators additionally get the full management view
 // (including inactive + archived entries and directory statistics).
 export async function GET() {
-  await syncDirectory()
-  const active = await activeDirectory()
-  const session = await getSession()
-  if (session && (session.user.isAdmin || session.user.isOwner)) {
-    const all = await db.landmark.findMany({ orderBy: [{ archived: 'asc' }, { name: 'asc' }] })
-    return NextResponse.json({
-      locations: all.map(toDTO),
+  try {
+    await syncDirectory()
+    const active = await activeDirectory()
+    const session = await getSession()
+    if (session && (session.user.isAdmin || session.user.isOwner)) {
+      const all = await db.landmark.findMany({ orderBy: [{ archived: 'asc' }, { name: 'asc' }] })
+      return NextResponse.json({
+        locations: all.map(toDTO),
       stats: {
         total: all.length,
         active: all.filter((l) => !l.archived && l.active).length,
@@ -96,8 +97,14 @@ export async function GET() {
         inactive: all.filter((l) => !l.archived && !l.active).length,
       },
     })
+    }
+    return NextResponse.json({ locations: active.map(toDTO) })
+  } catch (e) {
+    return NextResponse.json(
+      { error: 'landmarks failed: ' + (e instanceof Error ? e.message : String(e)) },
+      { status: 500 }
+    )
   }
-  return NextResponse.json({ locations: active.map(toDTO) })
 }
 
 // POST /api/landmarks — ADMINISTRATOR location management (task §8).
