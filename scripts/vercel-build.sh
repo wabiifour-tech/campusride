@@ -16,12 +16,31 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+# Diagnostics: show a MASKED view of the effective DATABASE_URL (password
+# redacted) so build logs make connection misconfiguration obvious.
+mask_url() {
+  local u="${1:-}"
+  if [[ "$u" =~ ^postgres(ql)?://([^:]+):([^@]+)@([^/?]+) ]]; then
+    echo "postgres://${BASH_REMATCH[2]}:***@${BASH_REMATCH[4]}"
+  else
+    echo "<not set or not a postgres URL: ${u:0:12}...>"
+  fi
+}
+echo "[vercel] DATABASE_URL = $(mask_url "${DATABASE_URL:-}")"
+
 if [[ "${DATABASE_URL:-}" =~ ^postgres(ql)?:// ]]; then
   echo "[vercel] Postgres DATABASE_URL detected — switching Prisma to postgres"
   node scripts/db-switch-to-pg.mjs
   npx prisma generate
   echo "[vercel] pushing schema to the database (idempotent; first run creates the tables)"
-  npx prisma db push --skip-generate
+  if ! npx prisma db push --skip-generate; then
+    echo "[vercel] --------------------------------------------------------------"
+    echo "[vercel]  WARNING: prisma db push FAILED (see the error above)."
+    echo "[vercel]  Continuing the build so the deployment diagnostic messages"
+    echo "[vercel]  can surface the real runtime error. If the schema is already"
+    echo "[vercel]  deployed this build will still work at runtime."
+    echo "[vercel] --------------------------------------------------------------"
+  fi
 else
   echo "[vercel] ------------------------------------------------------------------"
   echo "[vercel]  WARNING: DATABASE_URL is not a Postgres URL."
