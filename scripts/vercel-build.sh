@@ -20,8 +20,14 @@ cd "$(dirname "$0")/.."
 # redacted) so build logs make connection misconfiguration obvious.
 mask_url() {
   local u="${1:-}"
-  if [[ "$u" =~ ^postgres(ql)?://([^:]+):([^@]+)@([^/?]+) ]]; then
-    echo "postgres://${BASH_REMATCH[2]}:***@${BASH_REMATCH[4]}"
+  if [[ "$u" =~ ^postgres(ql)?://([^:]+):([^@]+)@([^/?]+)(.*)$ ]]; then
+    # Show host:port plus the NAMES of any query params (values redacted)
+    local tail="${BASH_REMATCH[5]}"
+    local params=""
+    if [[ -n "${tail}" ]]; then
+      params=$(echo "$tail" | sed -E 's/=[^&?]*/=***/g; s/\?/ /')
+    fi
+    echo "postgres://${BASH_REMATCH[2]}:***@${BASH_REMATCH[4]}${params}"
   else
     echo "<not set or not a postgres URL: ${u:0:12}...>"
   fi
@@ -32,14 +38,23 @@ if [[ "${DATABASE_URL:-}" =~ ^postgres(ql)?:// ]]; then
   echo "[vercel] Postgres DATABASE_URL detected — switching Prisma to postgres"
   node scripts/db-switch-to-pg.mjs
   npx prisma generate
-  echo "[vercel] pushing schema to the database (idempotent; first run creates the tables)"
-  if ! npx prisma db push --skip-generate; then
+  if [[ "$DATABASE_URL" =~ :6543/ ]] || [[ "$DATABASE_URL" =~ :6543\? ]] || [[ "$DATABASE_URL" =~ :6543$ ]]; then
     echo "[vercel] --------------------------------------------------------------"
-    echo "[vercel]  WARNING: prisma db push FAILED (see the error above)."
-    echo "[vercel]  Continuing the build so the deployment diagnostic messages"
-    echo "[vercel]  can surface the real runtime error. If the schema is already"
-    echo "[vercel]  deployed this build will still work at runtime."
+    echo "[vercel]  Transaction pooler (port 6543) detected — SKIPPING prisma db push."
+    echo "[vercel]  Supabase's transaction-mode pooler does not support DDL; running"
+    echo "[vercel]  db push through it hangs the build. The schema is already"
+    echo "[vercel]  deployed. To change the schema later: run 'npx prisma db push'"
+    echo "[vercel]  locally against the SESSION pooler (port 5432) URL."
     echo "[vercel] --------------------------------------------------------------"
+  else
+    echo "[vercel] pushing schema to the database (idempotent; first run creates the tables)"
+    if ! timeout 180 npx prisma db push --skip-generate; then
+      echo "[vercel] ------------------------------------------------------------"
+      echo "[vercel]  WARNING: prisma db push FAILED or TIMED OUT (180s)."
+      echo "[vercel]  Continuing the build — if the schema is already deployed"
+      echo "[vercel]  this deployment will still work at runtime."
+      echo "[vercel] ------------------------------------------------------------"
+    fi
   fi
 else
   echo "[vercel] ------------------------------------------------------------------"
