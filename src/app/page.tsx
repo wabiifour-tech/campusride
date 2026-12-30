@@ -174,6 +174,26 @@ export default function Home() {
     toastTimer.current = setTimeout(() => setToastMsg(null), 2600)
   }, [])
 
+  // ---- gateway checkout return (Flutterwave redirect) ----
+  // The hosted checkout redirects back to the app with ?status=…&tx_ref=….
+  // There is nothing to trust or verify here — the seat is confirmed ONLY by
+  // the signed webhook + server-side re-verification. This is purely a
+  // friendly toast; the URL is then cleaned so a refresh does not repeat it.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const status = q.get('status')
+    const txRef = q.get('tx_ref')
+    if (!status && !txRef) return
+    if (status === 'successful' || status === 'completed') {
+      toast('Payment successful — your seat is confirmed.')
+    } else if (status === 'cancelled') {
+      toast('Payment cancelled — your seat stays reserved for a few minutes.')
+    } else if (status) {
+      toast(`Payment not completed (${status}). You can try again.`)
+    }
+    window.history.replaceState({}, '', '/')
+  }, [toast])
+
   // ---- role & theme are UI PREFERENCES only (never permissions) ----
   useEffect(() => {
     setMounted(true)
@@ -753,8 +773,13 @@ export default function Home() {
         return
       }
       if (data.authorizationUrl) {
-        window.open(data.authorizationUrl, '_blank', 'noopener')
-        toast('Complete the payment in the new tab — your seat confirms automatically.')
+        // SAME-TAB navigation: the rider pays in this tab and the gateway
+        // redirects back into it — the browsing context (session cookie,
+        // localStorage) is preserved, so the app comes back signed in. A new
+        // tab breaks installed PWAs on iOS, where the external browser has
+        // separate storage and the return looks like a logout.
+        toast('Redirecting to the secure payment page…')
+        window.location.href = data.authorizationUrl
         return
       }
       if (data.simulated && data.reference) {

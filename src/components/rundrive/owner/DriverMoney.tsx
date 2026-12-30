@@ -15,6 +15,9 @@ import {
   useStepUp,
 } from './parts'
 import type { FinanceRow } from './Finance'
+// Type-only import (erased at compile time — pulls nothing from the server
+// module into the client bundle).
+import type { PayoutResult } from '@/lib/rundrive/payout'
 
 type DriverRow = {
   id: string
@@ -239,8 +242,29 @@ export function DriverSettlements() {
   const act = async (body: Record<string, unknown>) => {
     setMsg(null)
     const r = await apiPostJson('/api/owner/settlements', body, stepUp)
-    setMsg(r.ok ? 'Done.' : r.error || 'failed')
-    if (r.ok) reload()
+    if (r.ok) {
+      // Surface the automatic Flutterwave bank transfer that follows a
+      // settlement confirmation (see /api/owner/settlements).
+      const p = (r.data as { payout?: PayoutResult } | undefined)?.payout
+      if (body.action === 'confirm' && p) {
+        if (p.attempted && p.ok) {
+          setMsg(
+            `Settlement confirmed — automatic transfer ${p.transferId} (${p.transferStatus}) sent to ${p.bank}.`
+          )
+        } else if (p.attempted) {
+          setMsg(
+            `Settlement confirmed, but the AUTOMATIC TRANSFER FAILED: ${p.error ?? 'unknown error'} — pay the driver manually and note it.`
+          )
+        } else {
+          setMsg(`Settlement confirmed — auto-payout skipped: ${p.skipped ?? 'not attempted'}.`)
+        }
+      } else {
+        setMsg('Done.')
+      }
+      reload()
+    } else {
+      setMsg(r.error || 'failed')
+    }
   }
 
   if (error) return <Panel><Hint>{error}</Hint></Panel>

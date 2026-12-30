@@ -33,6 +33,7 @@ export type LedgerType =
   | 'adjustment'
   | 'settlement'
   | 'settlement-cancel'
+  | 'payout' // automatic Flutterwave transfer to a driver's bank account
 
 export async function appendLedger(entry: {
   type: LedgerType

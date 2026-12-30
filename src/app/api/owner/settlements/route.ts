@@ -8,6 +8,7 @@ import {
   cancelSettlement,
   eligibleSettlementPayments,
 } from '@/lib/rundrive/ledger'
+import { executeDriverPayout, type PayoutResult } from '@/lib/rundrive/payout'
 
 export const dynamic = 'force-dynamic'
 
@@ -90,12 +91,25 @@ export async function POST(req: NextRequest) {
     if (action === 'confirm') {
       const res = await confirmSettlement(g.session.user.id, String(b.id ?? ''))
       if (!res.ok) return NextResponse.json({ error: res.error }, { status: 409 })
+      // Automatic payout: now that the settlement is confirmed, try the
+      // Flutterwave bank transfer straight from the platform balance to the
+      // driver's account. The result is appended to the settlement note and
+      // recorded in the audit ledger (see lib/rundrive/payout.ts); the
+      // response carries it so the console can show the transfer status.
+      let payout: PayoutResult | null = null
+      const s = await db.settlement.findUnique({ where: { id: res.settlementId! } })
+      if (s) payout = await executeDriverPayout(s)
       await logAudit(
         g.session.user.id,
         'owner-settlement',
-        `settlement ${res.settlementId} payout CONFIRMED`
+        `settlement ${res.settlementId} payout CONFIRMED` +
+          (payout?.attempted
+            ? payout.ok
+              ? ` — auto-transfer ${payout.transferId} to ${payout.bank} (${payout.transferStatus})`
+              : ` — AUTO-PAYOUT FAILED: ${payout.error ?? 'unknown error'}`
+            : ` — ${payout?.skipped ?? 'auto-payout not attempted'}`)
       )
-      return NextResponse.json({ ok: true })
+      return NextResponse.json({ ok: true, payout })
     }
     if (action === 'cancel') {
       const reason = String(b.reason ?? '')
