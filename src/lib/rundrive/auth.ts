@@ -57,11 +57,16 @@ export function normalizeMatric(raw: unknown): string {
   return typeof raw === 'string' ? raw.replace(/\s+/g, '').toUpperCase().slice(0, 40) : ''
 }
 
-// Campus matriculation number format, e.g. RUN/ACC/23/12345. The
-// three-letter department code accepts any department (ACC, CSC, …); the
-// two digits are the entry year and the final five digits the serial.
+// Campus matriculation number: RUN/<department>/<year>/<serial> — but the
+// exact shape varies by intake year, programme and level (diploma, direct
+// entry, postgraduate): RUN/ACC/23/12345, RUN/CSC/2023/00123,
+// RUN/MTHS/23/12A and RUN/PGD/CSC/23/004 all exist on campus. The pattern
+// accepts the whole family: the RUN prefix, a 2-6 letter department /
+// programme code, then 1-4 further segments (year, serial, extras) of
+// letters, digits or hyphens. It still rejects everything that is not a
+// slashed matric handle (names, matric-less strings).
 // (The capture group extracts the department code — see deptFromMatric.)
-export const MATRIC_RE = /^RUN\/([A-Z]{3})\/\d{2}\/\d{5}$/
+export const MATRIC_RE = /^RUN\/([A-Z]{2,6})(?:\/[A-Z0-9-]{1,10}){1,4}$/
 export const MATRIC_EXAMPLE = 'RUN/ACC/23/12345'
 
 // REQUIRED format for every NEW rider registration (and for legacy

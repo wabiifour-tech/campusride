@@ -79,12 +79,17 @@ export async function POST(req: NextRequest) {
       )
     }
     // New rider registrations must use the campus format
-    // RUN/<department>/<year>/<serial> — e.g. RUN/ACC/23/12345. Any
-    // three-letter department code is accepted. Sign-in with an already
+    // RUN/<department>/<year>/<serial> — e.g. RUN/ACC/23/12345 — but the
+    // segments are flexible (2-6 letter department, 2- or 4-digit year,
+    // serials with letters, extra PG segments). Sign-in with an already
     // registered number stays format-agnostic (grandfathered accounts).
     if (role === 'rider' && mode === 'signup' && matricNo && !validMatricFormat(matricNo)) {
       return NextResponse.json(
-        { error: `Matriculation number must look like ${MATRIC_EXAMPLE} (any 3-letter department code)` },
+        {
+          error:
+            `Matriculation number must start with RUN/ followed by your department, ` +
+            `year and serial — like ${MATRIC_EXAMPLE} or RUN/CSC/2023/00123`,
+        },
         { status: 400 }
       )
     }

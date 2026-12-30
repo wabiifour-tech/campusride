@@ -29,10 +29,15 @@ export async function POST(req: NextRequest) {
     if (!matricNo) {
       return NextResponse.json({ error: 'Enter your matriculation number' }, { status: 400 })
     }
-    // Same campus format as a new registration: RUN/<department>/<year>/<serial>.
+    // Same campus format as a new registration: RUN/<department>/<year>/<serial>,
+    // flexible segments (RUN/CSC/2023/00123 is as valid as RUN/ACC/23/12345).
     if (!validMatricFormat(matricNo)) {
       return NextResponse.json(
-        { error: `Matriculation number must look like ${MATRIC_EXAMPLE} (any 3-letter department code)` },
+        {
+          error:
+            `Matriculation number must start with RUN/ followed by your department, ` +
+            `year and serial — like ${MATRIC_EXAMPLE} or RUN/CSC/2023/00123`,
+        },
         { status: 400 }
       )
     }
