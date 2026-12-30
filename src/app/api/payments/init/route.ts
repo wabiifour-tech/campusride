@@ -4,6 +4,7 @@ import { emitUpdate } from '@/lib/rundrive/emit'
 import { getSession } from '@/lib/rundrive/auth'
 import { getPlatformSettings, platformFeeWithSettings } from '@/lib/rundrive/settings'
 import { activeGateway, initializePayment } from '@/lib/rundrive/gateway'
+import { readSubaccount, splitForPayment } from '@/lib/rundrive/subaccounts'
 import type { TripType } from '@/lib/rundrive/types'
 
 // POST /api/payments/init — initialise a platform payment for a RESERVED
@@ -96,6 +97,15 @@ export async function POST(req: NextRequest) {
         .replace(/\.+/g, '.')
         .replace(/^\.+|\.+$/g, '') || 'rider'
 
+    // AUTOMATIC DRIVER PAYOUT — if this trip's driver has a registered
+    // Flutterwave subaccount (Admin dashboard → Payouts), the payment request
+    // carries it and Flutterwave splits at settlement: the platform fee
+    // (identical to the fee recorded above) settles to the platform's
+    // Flutterwave balance, the rest goes straight to the driver's bank
+    // account. Unregistered drivers keep the pre-split behaviour (the whole
+    // fare settles to the platform account).
+    const sub = ride.driverId ? await readSubaccount(ride.driverId) : null
+
     const result = await initializePayment(gateway, {
       reference,
       amount,
@@ -110,6 +120,7 @@ export async function POST(req: NextRequest) {
         passengerId: passenger.id,
         userId: session.user.id,
       },
+      ...(sub && gateway === 'flutterwave' ? { subaccounts: splitForPayment(sub, fee) } : {}),
     })
     if ('error' in result) {
       await db.payment.update({

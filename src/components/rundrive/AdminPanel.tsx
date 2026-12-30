@@ -5,12 +5,13 @@ import { Hint, Panel, SmallBtn, Avatar, naira } from './ui'
 import { VEHICLE_ICONS } from '@/lib/rundrive/geo'
 import { StudentLookup, Monitoring, Reports } from './Accountability'
 import DirectorySection from './DirectorySection'
+import PayoutAccounts from './PayoutAccounts'
 import type { DriverDTO, RideDTO } from '@/lib/rundrive/types'
 
 // Administrator dashboard sections. The accountability sections
 // (Student Journey Lookup / Monitoring / Reports) are ADMIN ONLY — the
 // server enforces this on every request; the tabs are just navigation.
-type Section = 'overview' | 'directory' | 'lookup' | 'monitoring' | 'reports'
+type Section = 'overview' | 'payouts' | 'directory' | 'lookup' | 'monitoring' | 'reports'
 
 // One driver's completed transactions: every transported student listed
 // separately under their common journey — full name AND matriculation
@@ -155,6 +156,7 @@ export default function AdminPanel({
         >
           {([
             ['overview', 'Overview'],
+            ['payouts', 'Payouts'],
             ['directory', 'Directory'],
             ['lookup', 'Journey Lookup'],
             ['monitoring', 'Monitoring'],
@@ -177,7 +179,11 @@ export default function AdminPanel({
         </div>
         {section === 'overview' && (
           <>
-            <Hint>Approve new drivers, suspend troublemakers, and audit payments below.</Hint>
+            <Hint>
+              Approve new drivers, suspend troublemakers, and audit payments below. Payouts to
+              drivers are automatic for registered accounts (Payouts tab) — the platform fee
+              settles to your Flutterwave balance and the rest goes straight to the driver's bank.
+            </Hint>
             <div className="grid grid-cols-4 gap-2 mt-3">
               <StatBox label="Riders" value={stats?.users ?? '—'} />
               <StatBox label="Drivers" value={stats?.drivers ?? '—'} />
@@ -193,6 +199,9 @@ export default function AdminPanel({
           </>
         )}
       </Panel>
+
+      {/* ---- Automatic driver payouts (Flutterwave split payments) ---- */}
+      {section === 'payouts' && <PayoutAccounts />}
 
       {/* ---- Student Transportation Accountability sections ---- */}
       {section === 'directory' && <DirectorySection note={dirNoteFn} />}

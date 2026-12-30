@@ -27,6 +27,14 @@ export interface GatewayInit {
   origin?: string // public origin of this deployment (redirect + logo URLs)
   description: string
   metadata: { rideId: string; passengerId: string | null; userId: string }
+  // Automatic driver payouts (Flutterwave Subaccounts). When present, the
+  // gateway splits the payment at settlement: the subaccount (driver)
+  // receives amount − transaction_charge and the platform receives the
+  // transaction_charge commission. Built by splitForPayment() in
+  // lib/rundrive/subaccounts. Flutterwave only — Paystack splits use a
+  // different (split-code) model and are not implemented; on Paystack the
+  // payment simply settles to the platform account as before.
+  subaccounts?: Array<Record<string, unknown>>
 }
 
 export interface GatewayVerifyResult {
@@ -92,6 +100,10 @@ export async function initializePayment(
         currency: 'NGN',
         redirect_url: `${origin}/`,
         customer: { email: init.email, name: init.name },
+        // Automatic split to the driver's registered payout account.
+        // The charge always equals the platform fee recorded locally for
+        // this payment (lib/rundrive/subaccounts — splitForPayment).
+        ...(init.subaccounts?.length ? { subaccounts: init.subaccounts } : {}),
         customizations: {
           title: 'CampusRide',
           description: init.description,
