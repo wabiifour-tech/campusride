@@ -23,6 +23,7 @@
 // the computations below only apply 'adjustment' and 'reversal' entries.
 import { db } from '@/lib/db'
 import type { Payment, Ride } from '@prisma/client'
+import { splitPaymentIds } from '@/lib/rundrive/subaccounts'
 
 // ---- append-only ledger writer ----
 
@@ -242,6 +243,7 @@ export type DriverAccount = {
   settledEarnings: number // CONFIRMED settlements only
   adjustmentsTotal: number
   grossCollected: number
+  directSettled: number // split-paid: settled straight to the driver's bank by Flutterwave
   transactions: FinanceRow[]
   ledger: {
     id: string
@@ -264,7 +266,9 @@ export async function driverAccount(driverId: string): Promise<DriverAccount | n
     orderBy: { createdAt: 'desc' },
   })
   const success = payments.filter((p) => p.status === 'success')
-
+  // Which of these were split-paid directly to the driver's bank (subaccount
+  // splits) — excluded from every "we owe the driver" bucket below.
+  const split = await splitPaymentIds(success.map((p) => p.id))
   // Narrative ledger + financial adjustments/reversals for THIS driver.
   const ledgerRows = await db.ledgerEntry.findMany({
     where: { driverId },
@@ -304,12 +308,18 @@ export async function driverAccount(driverId: string): Promise<DriverAccount | n
 
   const payoutDelivered =
     success
-      .filter((p) => statusByRide.get(p.rideId) === 'done')
+      .filter((p) => statusByRide.get(p.rideId) === 'done' && !split.has(p.id))
       .reduce((t, p) => t + p.driverPayout, 0) + reversalDelivered
   const payoutPending =
     success
-      .filter((p) => statusByRide.get(p.rideId) !== 'done')
+      .filter((p) => statusByRide.get(p.rideId) !== 'done' && !split.has(p.id))
       .reduce((t, p) => t + p.driverPayout, 0) + reversalPending
+  // Split-paid rides: the driver's share was sent DIRECTLY to their bank by
+  // Flutterwave at payment time. Shown for transparency, but excluded from
+  // the balances above — the platform never held this money, so it is not
+  // available to settle through the Owner Console.
+  const directSettled =
+    success.filter((p) => split.has(p.id)).reduce((t, p) => t + p.driverPayout, 0)
 
   const earnedDelivered = payoutDelivered + adjustmentsTotal
   const available = earnedDelivered - settledEarnings - pendingSettled
@@ -328,6 +338,7 @@ export async function driverAccount(driverId: string): Promise<DriverAccount | n
     settledEarnings,
     adjustmentsTotal,
     grossCollected: success.reduce((t, p) => t + p.amount, 0),
+    directSettled,
     transactions,
     ledger: ledgerRows.map((l) => ({
       id: l.id,
@@ -359,7 +370,12 @@ export async function eligibleSettlementPayments(driverId: string): Promise<Paym
       await db.settlement.findMany({ where: { status: { not: 'cancelled' } } })
     ).flatMap((s) => s.paymentIds.split(',').filter(Boolean))
   )
-  return payments.filter((p) => !taken.has(p.id))
+  // Split-paid payments never enter a settlement batch: their driver share
+  // was settled DIRECTLY to the driver's bank by Flutterwave at payment
+  // time (subaccount split), so there is nothing for the platform to pay
+  // out — attaching them here would double-pay the driver.
+  const split = await splitPaymentIds(payments.map((p) => p.id))
+  return payments.filter((p) => !taken.has(p.id) && !split.has(p.id))
 }
 
 export type SettlementResult = { ok: boolean; error?: string; settlementId?: string }

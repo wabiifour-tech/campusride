@@ -234,3 +234,39 @@ export function splitForPayment(
   if (fee <= 0) return [{ id: sub.id }]
   return [{ id: sub.id, transaction_charge_type: 'flat_subaccount', transaction_charge: fee }]
 }
+
+// ---- per-payment split markers ----
+// When /api/payments/init attaches a driver's subaccount, the payment is
+// marked here: its driver share settles DIRECTLY to the driver's bank via
+// the split, so it must never enter a settlement batch or an "available
+// balance" later — the money never sits with the platform. Split payments
+// are therefore excluded from eligibleSettlementPayments() and the driver
+// account buckets in ledger.ts (prevents a double payout through the
+// settlement-confirm auto-transfer).
+const splitKey = (paymentId: string) => `fw_split:${paymentId}`
+
+export async function markSplitPayment(paymentId: string, subaccountId: string): Promise<void> {
+  await db.setting
+    .upsert({
+      where: { key: splitKey(paymentId) },
+      update: { value: subaccountId },
+      create: { key: splitKey(paymentId), value: subaccountId },
+    })
+    .catch(() => null)
+}
+
+// A payment that is re-initialised WITHOUT a split (e.g. the driver was
+// unregistered while the seat was still held) must lose its stale marker —
+// the actual gateway charge will not split, so the driver's share DOES sit
+// with the platform and stays eligible for settlement.
+export async function clearSplitPayment(paymentId: string): Promise<void> {
+  await db.setting.deleteMany({ where: { key: splitKey(paymentId) } }).catch(() => null)
+}
+
+export async function splitPaymentIds(paymentIds: string[]): Promise<Set<string>> {
+  if (!paymentIds.length) return new Set()
+  const rows = await db.setting
+    .findMany({ where: { key: { in: paymentIds.map(splitKey) } }, select: { key: true } })
+    .catch(() => [])
+  return new Set(rows.map((r) => r.key.slice('fw_split:'.length)))
+}

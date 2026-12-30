@@ -39,6 +39,7 @@ type DriverAccount = {
   settledEarnings: number
   adjustmentsTotal: number
   grossCollected: number
+  directSettled?: number
   transactions: FinanceRow[]
   ledger: {
     id: string
@@ -140,6 +141,13 @@ export function DriverEarnings() {
                 Pending balance = payouts on journeys not yet completed. Available balance = pay
                 able now (completed journeys + adjustments − confirmed and pending settlements).
                 Gross collected through this driver: {naira(data.account.grossCollected)}.
+                {data.account.directSettled ? (
+                  <>
+                    {' '}Paid automatically to their bank by Flutterwave (split payments):{' '}
+                    <strong>{naira(data.account.directSettled)}</strong> — never part of the balances
+                    above and excluded from settlement batches (no double payout).
+                  </>
+                ) : null}
               </Hint>
 
               <div className="mt-3"><AuthorizeBox note="Required before recording a financial adjustment." /></div>

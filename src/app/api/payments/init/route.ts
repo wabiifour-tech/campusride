@@ -4,7 +4,12 @@ import { emitUpdate } from '@/lib/rundrive/emit'
 import { getSession } from '@/lib/rundrive/auth'
 import { getPlatformSettings, platformFeeWithSettings } from '@/lib/rundrive/settings'
 import { activeGateway, initializePayment } from '@/lib/rundrive/gateway'
-import { readSubaccount, splitForPayment } from '@/lib/rundrive/subaccounts'
+import {
+  clearSplitPayment,
+  markSplitPayment,
+  readSubaccount,
+  splitForPayment,
+} from '@/lib/rundrive/subaccounts'
 import type { TripType } from '@/lib/rundrive/types'
 
 // POST /api/payments/init — initialise a platform payment for a RESERVED
@@ -56,8 +61,9 @@ export async function POST(req: NextRequest) {
     })
     const reference =
       pending?.reference ?? `RD-${passenger.id}-${Date.now().toString(36)}`
+    let paymentId = pending?.id ?? null
     if (!pending) {
-      await db.payment.create({
+      const created = await db.payment.create({
         data: {
           reference,
           rideId: ride.id,
@@ -67,6 +73,7 @@ export async function POST(req: NextRequest) {
           platformFee: fee,
         },
       })
+      paymentId = created.id
     }
 
     const gateway = activeGateway()
@@ -105,6 +112,19 @@ export async function POST(req: NextRequest) {
     // account. Unregistered drivers keep the pre-split behaviour (the whole
     // fare settles to the platform account).
     const sub = ride.driverId ? await readSubaccount(ride.driverId) : null
+    const attachSplit = Boolean(sub && gateway === 'flutterwave')
+    if (paymentId) {
+      if (attachSplit && sub) {
+        // The driver's share of THIS payment settles straight to their bank —
+        // mark it so settlement batches/owner balances never pay it again.
+        await markSplitPayment(paymentId, sub.id)
+      } else {
+        // A re-init without a split (driver unregistered mid-hold) must drop
+        // any stale marker — this charge will NOT split, so the driver's
+        // share stays with the platform and remains settlement-eligible.
+        await clearSplitPayment(paymentId)
+      }
+    }
 
     const result = await initializePayment(gateway, {
       reference,
@@ -120,7 +140,7 @@ export async function POST(req: NextRequest) {
         passengerId: passenger.id,
         userId: session.user.id,
       },
-      ...(sub && gateway === 'flutterwave' ? { subaccounts: splitForPayment(sub, fee) } : {}),
+      ...(sub && attachSplit ? { subaccounts: splitForPayment(sub, fee) } : {}),
     })
     if ('error' in result) {
       await db.payment.update({

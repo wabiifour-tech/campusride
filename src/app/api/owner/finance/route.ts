@@ -8,6 +8,7 @@ import {
   driverAccount,
   appendLedger,
 } from '@/lib/rundrive/ledger'
+import { splitPaymentIds } from '@/lib/rundrive/subaccounts'
 
 export const dynamic = 'force-dynamic'
 
@@ -110,13 +111,21 @@ export async function POST(req: NextRequest) {
       const ride = await db.ride.findUnique({ where: { id: payment.rideId } })
       // The reversal offsets the driver liability and the platform cut of
       // this payment — recorded as a separate entry, the original stays.
+      // SPLIT payments: the driver's share was settled straight to their
+      // bank by Flutterwave at payment time — the platform never held it,
+      // so the reversal records 0 against the driver (the refund clawback
+      // runs through the driver's subaccount on Flutterwave's side).
+      const split = await splitPaymentIds([payment.id])
+      const isSplit = split.has(payment.id)
       await appendLedger({
         type: 'reversal',
         paymentId: payment.id,
         paymentRef: payment.reference,
         driverId: ride?.driverId ?? null,
-        amount: -payment.driverPayout,
-        reason,
+        amount: isSplit ? 0 : -payment.driverPayout,
+        reason: isSplit
+          ? `${reason} (split payment — the driver's share was settled directly to their bank; refund clawback is handled by Flutterwave)`
+          : reason,
         actorId: g.session.user.id,
       })
       await logAudit(
