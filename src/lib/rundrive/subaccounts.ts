@@ -16,7 +16,9 @@
 //      No manual transfers, ever.
 //
 // Split semantics (Flutterwave Split Payments guide):
-//   · subaccount creation: split_type 'percentage' + split_value 100 → by
+//   · subaccount creation: split_type 'percentage' + split_value 1 (= 100%
+//     as a DECIMAL fraction — Flutterwave rejects whole-number percentages
+//     like 100 with "split_value should be in decimal") → by
 //     default the subaccount (driver) receives 100% of a transaction. This is
 //     the SAFE default: a payment that somehow loses its per-transaction
 //     override sends everything to the driver, never the reverse.
@@ -234,6 +236,8 @@ export type SubaccountInput = {
 // driver's Flutterwave subaccount. Defaults: the driver receives 100% of a
 // transaction unless the payment request overrides with the platform fee
 // (see the module header — that override is what carries our commission).
+// NOTE: for split_type 'percentage', Flutterwave expects the split_value as
+// a DECIMAL fraction (0.18 = 18%), so "everything to the driver" is 1.
 export async function upsertFlutterwaveSubaccount(
   input: SubaccountInput,
   updateFor?: { id: string }
@@ -248,7 +252,7 @@ export async function upsertFlutterwaveSubaccount(
     business_mobile: input.phone,
     country: 'NG',
     split_type: 'percentage',
-    split_value: 100,
+    split_value: 1, // decimal fraction: 1 = 100% to the driver
   }
   const r = updateFor
     ? await flwFetch<{ id?: number | string; subaccount_id?: string }>(
