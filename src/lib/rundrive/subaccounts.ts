@@ -175,8 +175,11 @@ let bankCache: { at: number; result: BanksResult } | null = null
 
 export async function flutterwaveBanksDetailed(): Promise<BanksResult> {
   if (bankCache && Date.now() - bankCache.at < 60 * 60 * 1000) return bankCache.result
+  // Current API shape: the country is a PATH parameter (GET /v3/banks/NG).
+  // The legacy query form /v3/banks?country=NG returns HTTP 404 with an
+  // empty body — verified against production 2026-12.
   const r = await flwFetch<Array<{ code: string | number; name: string }>>(
-    'https://api.flutterwave.com/v3/banks?country=NG'
+    'https://api.flutterwave.com/v3/banks/NG'
   )
   let result: BanksResult
   if (r.ok && Array.isArray(r.data) && r.data.length) {

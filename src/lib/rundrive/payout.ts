@@ -102,7 +102,9 @@ async function bankMap(): Promise<Record<string, string>> {
   const secret = process.env.FLUTTERWAVE_SECRET_KEY
   if (secret && (!bankCache || Date.now() - bankCache.at > BANK_CACHE_MS)) {
     try {
-      const res = await fetch('https://api.flutterwave.com/v3/banks?country=NG', {
+      // Current API shape: country is a PATH parameter (GET /v3/banks/NG).
+      // The legacy query form /v3/banks?country=NG returns HTTP 404.
+      const res = await fetch('https://api.flutterwave.com/v3/banks/NG', {
         headers: { authorization: `Bearer ${secret}` },
       })
       const data = await res.json()
