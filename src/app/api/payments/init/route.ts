@@ -76,11 +76,34 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, simulated: true, reference, amount })
     }
 
+    // The customer email sent to the gateway. Riders register with a matric
+    // number, not an email, so one is derived. Flutterwave VALIDATES the
+    // address ("Customer email must be a valid email" on a synthetic TLD),
+    // so it must be on a real, resolvable-looking domain — the domain this
+    // deployment is served from, which also keeps receipts consistent.
+    const host = (
+      req.headers.get('x-forwarded-host') ||
+      req.headers.get('host') ||
+      'campusrideng.name.ng'
+    )
+      .split(',')[0]
+      .trim()
+      .replace(/:\d+$/, '')
+    const localPart =
+      (session.user.matricNo || session.user.name)
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '.')
+        .replace(/\.+/g, '.')
+        .replace(/^\.+|\.+$/g, '') || 'rider'
+
     const result = await initializePayment(gateway, {
       reference,
       amount,
-      email: `${session.user.name.replace(/[^a-zA-Z0-9]/g, '.').toLowerCase()}@rundrive.campus`,
+      email: `${localPart}@${host}`,
       name: session.user.name,
+      // The origin this request actually arrived on (behind Vercel's proxy)
+      // — the gateway redirects the rider back here after checkout.
+      origin: `https://${host}`,
       description: `CampusRide fare — ${ride.fromLabel} → ${ride.toLabel}`,
       metadata: {
         rideId: ride.id,

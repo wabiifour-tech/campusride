@@ -24,6 +24,7 @@ export interface GatewayInit {
   amount: number // naira, major units
   email: string
   name: string
+  origin?: string // public origin of this deployment (redirect + logo URLs)
   description: string
   metadata: { rideId: string; passengerId: string | null; userId: string }
 }
@@ -81,6 +82,7 @@ export async function initializePayment(
 
     // Flutterwave v3 standard payment — amounts are in MAJOR units (naira).
     const secret = process.env.FLUTTERWAVE_SECRET_KEY!
+    const origin = init.origin || siteOrigin()
     const res = await fetch('https://api.flutterwave.com/v3/payments', {
       method: 'POST',
       headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
@@ -88,12 +90,12 @@ export async function initializePayment(
         tx_ref: init.reference,
         amount: init.amount,
         currency: 'NGN',
-        redirect_url: `${siteOrigin()}/`,
+        redirect_url: `${origin}/`,
         customer: { email: init.email, name: init.name },
         customizations: {
           title: 'CampusRide',
           description: init.description,
-          logo: `${siteOrigin()}/icon-192.png`,
+          logo: `${origin}/icon-192.png`,
         },
         meta: { ...init.metadata, custom: 'campusride' },
       }),
