@@ -134,6 +134,10 @@ export type MeDTO = {
   // legacy rider accounts that have not added one yet — the UI then offers
   // the account-update flow (/api/auth/matric).
   hasMatric: boolean
+  // Optional contact channel (email or phone) for trip notifications and
+  // account-security messages. Null until the user sets it in the
+  // Notifications panel; also the destination of the forgot-password OTP.
+  contact: string | null
   driver: {
     registered: boolean
     approved: boolean

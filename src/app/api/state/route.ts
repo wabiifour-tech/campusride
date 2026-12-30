@@ -440,6 +440,7 @@ export async function GET() {
       isAdmin: me.isAdmin,
       isOwner: me.isOwner,
       hasMatric: !!me.matricNo,
+      contact: me.contact,
       driver: myDriver
         ? {
             registered: true,

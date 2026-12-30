@@ -196,6 +196,21 @@ export default function AdminPanel({
                 passenger, charter fees per booking; the rest is settled to drivers).
               </Hint>
             )}
+            <a
+              href="/admin/notifications"
+              className="block rounded-xl px-4 py-3 font-bold text-[14px] no-underline text-center mt-3"
+              style={{
+                background: 'var(--rd-brand)',
+                color: 'var(--rd-onbrand)',
+                border: '1.5px solid transparent',
+              }}
+            >
+              Notification Gateway →
+            </a>
+            <Hint>
+              Email &amp; SMS message centre: delivery history, templates, OTP audit and the
+              dry-run/live switch for Resend and Termii.
+            </Hint>
           </>
         )}
       </Panel>

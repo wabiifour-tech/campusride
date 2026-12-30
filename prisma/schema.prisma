@@ -23,6 +23,11 @@ model User {
   // with isAdmin. School administrators stay strictly separate from the
   // platform owner/developer.
   isOwner   Boolean  @default(false)
+  // Optional contact channel (email address or phone number) for account
+  // security messages and trip notifications. Validated server-side via
+  // lib/rundrive/otp.ts validContact(); one value per account — set from
+  // the profile panel and used by the forgot-password OTP flow.
+  contact   String?
   // Background push notification preferences (per ACCOUNT; the push
   // subscription itself is per DEVICE — see PushSubscription).
   pushRequests   Boolean @default(true) // driver: new targeted ride request
@@ -329,4 +334,90 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([actorId])
+}
+
+// ---------------------------------------------------------------------------
+// NOTIFICATION GATEWAY (Resend email + Termii SMS)
+//
+// Every outbound message in the app funnels through ONE gateway
+// (lib/rundrive/notify.ts): templated, rate-limited, de-duplicated,
+// retried and logged. Providers only ever see server-side env keys.
+
+// Single-row operational configuration ('main'). Mode is dry-run by default
+// — nothing is ever sent until an admin flips it to live AND the provider
+// keys are installed as server secrets.
+model NotificationConfig {
+  id          String   @id @default("main")
+  mode        String   @default("dry-run") // dry-run | live
+  fromEmail   String   @default("RUNDRIDE <noreply@campusrideng.name.ng>")
+  smsSender   String   @default("RUNDRIVE") // Termii sender id
+  retries     Int      @default(2) // provider retries with backoff (0..5)
+  ratePerHour Int      @default(10) // per-recipient hourly cap (1..60)
+  updatedAt   DateTime @updatedAt
+}
+
+// Admin-editable overrides of the built-in message templates
+// (DEFAULT_TEMPLATES in lib/rundrive/notify.ts). Rows keyed by template key;
+// a missing row means "use the built-in". `redacted` templates carry OTP
+// codes and are NEVER logged with their body.
+model NotificationTemplate {
+  key       String   @id
+  channel   String // email | sms
+  subject   String   @default("")
+  body      String
+  enabled   Boolean  @default(true)
+  redacted  Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+// The complete send log — one row per attempted message, created BEFORE the
+// provider call (status 'queued') and updated with the outcome. `dedupeKey`
+// is UNIQUE: a second send for the same event (e.g. ride_accepted:<rideId>)
+// collides and is reported as 'duplicate' — the app-level exactly-once guard.
+model NotificationLog {
+  id          String   @id @default(cuid())
+  channel     String // email | sms
+  recipient   String // full email/phone; shown only to admins
+  userId      String?
+  templateKey String
+  purpose     String
+  status      String   @default("queued") // queued | sent | delivered | failed | skipped | duplicate | rate_limited
+  subject     String?
+  dedupeKey   String?  @unique
+  meta        String? // JSON, max 500 chars
+  provider    String? // resend | termii | dry-run
+  providerRef String? // provider message id, matched by webhooks
+  error       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([templateKey])
+  @@index([status])
+  @@index([createdAt])
+  @@index([provider, providerRef])
+}
+
+// Per-account channel preferences (default: everything on). A switched-off
+// channel skips its messages with status 'skipped'.
+model NotificationPreference {
+  userId    String   @id
+  email     Boolean  @default(true)
+  sms       Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+}
+
+// One-time-passcode verification codes (forgot-password resets). Codes
+// expire after 10 minutes, allow at most 5 attempts and are single-use.
+// The CODE VALUE is never exposed through any admin API — only who/when/what-for.
+model OtpCode {
+  id        String   @id @default(cuid())
+  name      String // lower-cased account name
+  code      String
+  contact   String // masked in admin views
+  purpose   String // signup | reset
+  attempts  Int      @default(0)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([name, purpose])
 }

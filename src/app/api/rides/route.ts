@@ -7,6 +7,7 @@ import { vehicleCapacity } from '@/lib/rundrive/geo'
 import { sharedTripCompatible, JOIN_WINDOW_MS } from '@/lib/rundrive/matching'
 import { resolveLocation } from '@/lib/rundrive/directory'
 import { charterFare, sharedFare } from '@/lib/rundrive/fees'
+import { notifyAsync, rideNotifyFromDb } from '@/lib/rundrive/notify'
 import type { TripType } from '@/lib/rundrive/types'
 
 type PosJSON = { lat: number; lng: number } | null
@@ -303,6 +304,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Email/SMS trip notifications through the notification gateway —
+    // fire-and-forget, exactly like push: a provider outage can never
+    // affect the booking itself. ride_booked confirms the request to the
+    // rider; a Choose-Your-Driver booking also SMSes the targeted driver.
+    notifyAsync(rideNotifyFromDb(ride, 'ride_booked'))
+    if (targetedDriverId) {
+      notifyAsync(rideNotifyFromDb(ride, 'ride_requested'))
+    }
+
     return NextResponse.json({ ok: true, rideId: ride.id })
   } catch {
     return NextResponse.json({ error: 'failed to create ride' }, { status: 500 })
@@ -466,6 +476,13 @@ export async function PATCH(req: NextRequest) {
         } catch {
           /* best-effort */
         }
+        // Gateway email/SMS: confirm the acceptance to both parties.
+        notifyAsync(
+          rideNotifyFromDb(
+            { ...ride, driverId, price: offer.price, fare: offer.price },
+            'ride_accepted'
+          )
+        )
         break
       }
 
@@ -543,6 +560,13 @@ export async function PATCH(req: NextRequest) {
         } catch {
           /* best-effort */
         }
+        // Gateway email/SMS: confirm the acceptance to both parties.
+        notifyAsync(
+          rideNotifyFromDb(
+            { ...ride, driverId: me.id, price: regFare, fare: regFare },
+            'ride_accepted'
+          )
+        )
         break
       }
 
@@ -723,6 +747,9 @@ export async function PATCH(req: NextRequest) {
             } catch {
               /* best-effort */
             }
+            // Gateway SMS: free the driver's queue — the trip is no longer
+            // waiting for them.
+            notifyAsync(rideNotifyFromDb(ride, 'ride_cancelled'))
           }
           break
         }
@@ -796,6 +823,9 @@ export async function PATCH(req: NextRequest) {
         if (!ok) {
           return NextResponse.json({ error: why }, { status: 409 })
         }
+        // Gateway SMS/email: tell the rider the driver has arrived and the
+        // trip started.
+        notifyAsync(rideNotifyFromDb(ride, 'driver_arrived'))
         break
       }
 
@@ -828,6 +858,9 @@ export async function PATCH(req: NextRequest) {
             /* best-effort */
           }
         }
+        // Gateway email to the initiating rider (joining passengers get the
+        // push above and can rate in-app).
+        notifyAsync(rideNotifyFromDb(ride, 'ride_completed'))
         break
       }
 

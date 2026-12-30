@@ -11,5 +11,6 @@ export async function GET() {
     isAdmin: session.user.isAdmin,
     isOwner: session.user.isOwner,
     hasMatric: !!session.user.matricNo,
+    contact: session.user.contact,
   })
 }

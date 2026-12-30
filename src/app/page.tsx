@@ -149,6 +149,10 @@ export default function Home() {
   const [deviceSub, setDeviceSub] = useState<DeviceSub>('checking')
   const [pushSettings, setPushSettings] = useState<PushSettings | null>(null)
   const [pushBusy, setPushBusy] = useState(false)
+  // Email/phone contact for gateway notifications (trip updates, security
+  // messages). Prefilled from the account; saved through /api/users.
+  const [contactInput, setContactInput] = useState('')
+  const [contactBusy, setContactBusy] = useState(false)
   // Server-time timestamp: done-but-unrated rides created BEFORE this moment
   // have already been dealt with on the completion card (rated, "Done", or
   // the automatic return fired), so they no longer count as an active ride
@@ -1002,6 +1006,47 @@ export default function Home() {
     })
   }
 
+  // Keep the contact field in sync with the account (sign-in, other
+  // devices, or the profile API) — but never clobber an edit in progress:
+  // the input is only re-prefilled when the SERVER value actually changes.
+  const contactSynced = useRef<string | null>(null)
+  useEffect(() => {
+    const server = state?.me?.contact ?? ''
+    if (server !== contactSynced.current) {
+      contactSynced.current = server
+      setContactInput(server)
+    }
+  }, [state?.me?.contact])
+
+  // ---- Email/SMS contact (notification gateway) ----
+  const saveContact = async () => {
+    if (!me) return
+    const v = contactInput.trim()
+    if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && !/^\+?[\d\s()\-]{10,17}$/.test(v)) {
+      toast('Enter a valid email address or phone number.')
+      return
+    }
+    setContactBusy(true)
+    try {
+      const res = await apiFetch('/api/users', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id: me.id, name: me.name, contact: v }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        toast(data.error || 'Could not save the contact.')
+        return
+      }
+      toast(v ? 'Saved — trip updates will go to this contact.' : 'Contact removed.')
+      await fetchState()
+    } catch {
+      toast('Could not save the contact. Try again.')
+    } finally {
+      setContactBusy(false)
+    }
+  }
+
   // ---- render ----
   // suppressHydrationWarning: browser extensions (e.g. Bitwarden) inject
   // bis_* attributes into these root elements before React hydrates.
@@ -1164,6 +1209,51 @@ export default function Home() {
                 the Home Screen app for alerts.
               </Hint>
             )}
+            {/* Email / SMS alerts through the notification gateway. This is
+                also where the forgot-password code gets delivered. */}
+            <div className="mt-3">
+              <div className="text-[13px] font-semibold mb-1" style={{ color: 'var(--rd-ink)' }}>
+                Email & SMS alerts
+              </div>
+              <Hint>
+                Get booking confirmations and trip updates by email or SMS — this is
+                also where your password-reset code is sent.
+              </Hint>
+              <div className="flex gap-2 items-center mt-1">
+                <input
+                  aria-label="Email address or phone number"
+                  value={contactInput}
+                  maxLength={80}
+                  placeholder="e.g. ada@example.com or 08012345678"
+                  inputMode="email"
+                  onChange={(e) => setContactInput(e.target.value)}
+                  className="flex-1 min-w-0 py-2.5 px-3 rounded-[10px] border text-[14px]"
+                  style={{
+                    borderColor: 'var(--rd-line)',
+                    background: 'var(--rd-bg)',
+                    color: 'var(--rd-ink)',
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={contactBusy}
+                  onClick={saveContact}
+                  className="shrink-0 rounded-[10px] px-3.5 py-2.5 font-bold text-[13px] cursor-pointer disabled:opacity-45"
+                  style={{
+                    background: 'var(--rd-brand)',
+                    color: 'var(--rd-onbrand)',
+                    border: '1.5px solid transparent',
+                  }}
+                >
+                  {contactBusy ? 'Saving…' : me?.contact ? 'Update' : 'Save'}
+                </button>
+              </div>
+              {me?.contact && (
+                <Hint>
+                  Currently: {me.contact}. Leave the field empty and tap Update to remove it.
+                </Hint>
+              )}
+            </div>
             {pushSettings && (
               <div className="mt-3">
                 <NotifToggle
