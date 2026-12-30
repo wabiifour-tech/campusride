@@ -100,10 +100,12 @@ export async function initializePayment(
     })
     const data = await res.json()
     if (!res.ok || data?.status !== 'success' || !data?.data?.link) {
-      const detail =
-        typeof data?.message === 'string' ? data.message : JSON.stringify(data).slice(0, 200)
+      // Full gateway response — Flutterwave's generic messages ("One or
+      // more required parameters missing") often come with a data array
+      // naming the actual missing fields; surface everything we get.
+      const detail = JSON.stringify(data).slice(0, 500)
       console.error('[gateway] Flutterwave rejected:', res.status, detail)
-      return { error: 'gateway rejected the transaction: ' + detail }
+      return { error: `gateway rejected the transaction (HTTP ${res.status}): ${detail}` }
     }
     return { url: data.data.link as string }
   } catch (e) {
