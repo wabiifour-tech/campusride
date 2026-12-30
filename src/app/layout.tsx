@@ -140,7 +140,7 @@ const structuredData = {
 // PWA theme colour: colours the Android status bar / title bar in the
 // installed app, matching the brand.
 export const viewport: Viewport = {
-  themeColor: "#12306b",
+  themeColor: "#0e6b3f",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,

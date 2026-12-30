@@ -121,46 +121,50 @@
   }
 }
 
-/* ===== CampusRide Live theme ===== */
+/* ===== CampusRide Live theme =====
+   Restrained, human palette: neutral surfaces, near-black ink, ONE green
+   accent. No decorative yellows — status colours only (ok/bad). */
 .rd {
-  --rd-bg: #f3f1ea;
+  --rd-bg: #f6f6f4;
   --rd-card: #ffffff;
-  --rd-ink: #0f1c3a;
-  --rd-mut: #5d6882;
-  --rd-line: #dcd9cc;
-  --rd-brand: #12306b;
+  --rd-ink: #171a20;
+  --rd-mut: #6a707c;
+  --rd-line: #e6e6e2;
+  --rd-brand: #0e6b3f;
   --rd-onbrand: #ffffff;
-  --rd-acc: #f2a900;
-  --rd-onacc: #1a1400;
+  --rd-acc: #0e6b3f;
+  --rd-onacc: #ffffff;
   --rd-ok: #0d8a4f;
   --rd-bad: #b42318;
-  --rd-map: #e3e9dc;
+  --rd-map: #e9ebee;
 }
 .rd.rd-dark {
-  --rd-bg: #0a1226;
-  --rd-card: #131d38;
-  --rd-ink: #eef1f8;
-  --rd-mut: #9aa6c4;
-  --rd-line: #243256;
-  --rd-brand: #f2a900;
-  --rd-onbrand: #1a1400;
-  --rd-acc: #f2a900;
-  --rd-onacc: #1a1400;
+  --rd-bg: #0c0d10;
+  --rd-card: #17181d;
+  --rd-ink: #eceef2;
+  --rd-mut: #98a0ad;
+  --rd-line: #262931;
+  --rd-brand: #2fb371;
+  --rd-onbrand: #06130c;
+  --rd-acc: #2fb371;
+  --rd-onacc: #06130c;
   --rd-ok: #3ddc97;
   --rd-bad: #ff8a7a;
-  --rd-map: #14213f;
+  --rd-map: #101318;
 }
 .rd-body {
-  font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 .rd-serif {
-  font-family: Georgia, "Times New Roman", serif;
+  /* headings share the body stack — one clean voice, no mixed serif */
+  font-family: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: -0.01em;
 }
 .rd-pt-lm { fill: var(--rd-mut); }
 .rd-pt-me { fill: var(--rd-brand); }
 .rd-pt-from { fill: var(--rd-ok); }
 .rd-pt-to { fill: var(--rd-bad); }
-.rd-pt-other { fill: var(--rd-acc); }
+.rd-pt-other { fill: var(--rd-mut); }
 .rd-stroke-card { stroke: var(--rd-card); }
 .rd-line-route { stroke: var(--rd-brand); }
 .rd-map-label { fill: var(--rd-ink); }

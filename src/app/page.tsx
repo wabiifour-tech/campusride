@@ -12,12 +12,10 @@ import OwnerPanel from '@/components/rundrive/OwnerPanel'
 import { Btn, Hint, Panel } from '@/components/rundrive/ui'
 import CampusRideLogo from '@/components/rundrive/Logo'
 import InstallManager, { isIosNotStandalone } from '@/components/rundrive/InstallManager'
-import Hero from '@/components/rundrive/Hero'
 import { km, slug } from '@/lib/rundrive/geo'
 import type { LandmarkDTO, Pos, RideDTO, StateDTO, TripType } from '@/lib/rundrive/types'
 
 type Role = 'rider' | 'driver' | 'admin' | 'owner'
-type JoinMode = 'signin' | 'signup'
 const GPS_LABEL = 'My location'
 
 // ---- background push notifications (Web Push / PWA) ----
@@ -119,17 +117,9 @@ export default function Home() {
   const [payingSeat, setPayingSeat] = useState(false)
   const [sentOffers, setSentOffers] = useState<Record<string, number>>({})
   const [toastMsg, setToastMsg] = useState<{ text: string; key: number } | null>(null)
-  const [joinName, setJoinName] = useState('')
-  const [joinPin, setJoinPin] = useState('')
-  const [joinMode, setJoinMode] = useState<JoinMode>('signup')
-  const [joinAs, setJoinAs] = useState<'rider' | 'driver' | 'admin'>('rider')
-  const [staffId, setStaffId] = useState('')
-  const [confirmPin, setConfirmPin] = useState('')
   // Rider accounts authenticate with their matriculation number.
-  const [joinMatric, setJoinMatric] = useState('')
   // Legacy rider accounts (created before matriculation numbers existed)
   // can still sign in by name + PIN from the rider tab.
-  const [legacyNameSignin, setLegacyNameSignin] = useState(false)
   // Account-update flow: a signed-in legacy rider adds their matric number.
   const [addMatric, setAddMatric] = useState('')
   const [addMatricPin, setAddMatricPin] = useState('')
@@ -139,8 +129,6 @@ export default function Home() {
   const [ownerOpen, setOwnerOpen] = useState(false)
   const [ownerCode, setOwnerCode] = useState('')
   const [ownerBusy, setOwnerBusy] = useState(false)
-  const [signingIn, setSigningIn] = useState(false)
-  const [pubLandmarks, setPubLandmarks] = useState<LandmarkDTO[]>([])
   // Administrator's full directory view (includes awaiting-verification
   // entries — the setup panel pins/verifies them on the ground).
   const [adminLocations, setAdminLocations] = useState<(LandmarkDTO & { archived?: boolean })[]>([])
@@ -170,7 +158,10 @@ export default function Home() {
   const lastPush = useRef(0)
   const skew = useRef(0)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pubLmRef = useRef(false)
+  // PERFORMANCE guard: last /api/state payload — identical responses are
+  // skipped so polls and SSE ticks never re-render an unchanged tree.
+  const lastStateJson = useRef<string | null>(null)
+  const mountedRef = useRef(false)
 
   const toast = useCallback((text: string) => {
     setToastMsg({ text, key: Date.now() })
@@ -201,8 +192,17 @@ export default function Home() {
   // ---- role & theme are UI PREFERENCES only (never permissions) ----
   useEffect(() => {
     setMounted(true)
-    const r = readLS('rd_role')
-    if (r === 'rider' || r === 'driver' || r === 'admin' || r === 'owner') setRoleState(r)
+    mountedRef.current = true
+    // RESTORE THE EXACT VIEW on refresh: #rider | #driver | #admin | #owner
+    // (set on every switch below). Falls back to the last saved role.
+    const h = window.location.hash.replace('#', '').trim()
+    if (h === 'rider' || h === 'driver' || h === 'admin' || h === 'owner') {
+      setRoleState(h)
+      writeLS('rd_role', h)
+    } else {
+      const r = readLS('rd_role')
+      if (r === 'rider' || r === 'driver' || r === 'admin' || r === 'owner') setRoleState(r)
+    }
     const t = readLS('rd_theme')
     const prefersDark =
       typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches
@@ -281,29 +281,24 @@ export default function Home() {
     try {
       const res = await apiFetch('/api/state', { cache: 'no-store' })
       if (res.status === 401) {
-        // expired or missing session: back to the sign-in screen safely.
-        // Still load the public campus map so landmarks stay visible.
+        // Signed out (or the session expired): the app lives behind the
+        // sign-in page. Clean the bearer fallback and go there.
         removeLS('rd_tok')
-        setState(null)
-        if (!pubLmRef.current) {
-          pubLmRef.current = true
-          fetch('/api/landmarks')
-            .then((r) => (r.ok ? r.json() : { locations: [] }))
-            .then((d: { locations?: LandmarkDTO[] } | LandmarkDTO[]) =>
-              setPubLandmarks((prev) =>
-                prev.length ? prev : Array.isArray(d) ? d : (d.locations ?? [])
-              )
-            )
-            .catch(() => {
-              pubLmRef.current = false
-            })
-        }
+        if (mountedRef.current) window.location.replace('/signin')
         return
       }
       if (res.ok) {
         const data = (await res.json()) as StateDTO
         skew.current = data.serverTime - Date.now()
-        setState(data)
+        // PERFORMANCE: the 6-second poll and every SSE tick used to
+        // re-render the whole tree even when nothing changed. Identical
+        // payloads are now skipped — the UI only updates when data actually
+        // moved.
+        const json = JSON.stringify(data)
+        if (json !== lastStateJson.current) {
+          lastStateJson.current = json
+          setState(data)
+        }
       }
     } catch {
       /* offline; will retry */
@@ -392,10 +387,10 @@ export default function Home() {
         )
   const landmarks = useMemo(
     () =>
-      (state ? Object.values(state.landmarks) : pubLandmarks).sort((a: LandmarkDTO, b: LandmarkDTO) =>
+      (state ? Object.values(state.landmarks) : []).sort((a: LandmarkDTO, b: LandmarkDTO) =>
         a.name.localeCompare(b.name)
       ),
-    [state, pubLandmarks]
+    [state]
   )
   // Booking defaults drawn ONCE from the central directory: pickup at the
   // Senate Building (central campus), destination the University Library —
@@ -585,120 +580,6 @@ export default function Home() {
     [apiFetch, fetchState, toast]
   )
 
-  const login = (r: Role, modeOverride?: JoinMode) => {
-    const mode = modeOverride ?? joinMode
-    const pin = joinPin
-    if (pin.length < 4) {
-      toast('Enter a password of at least 4 characters.')
-      return
-    }
-    // The request body depends on the selected role tab — each tab offers
-    // exactly ONE account-creation action (rider tabs never create driver
-    // accounts and vice versa).
-    let body: Record<string, unknown>
-    if (joinAs === 'rider' && (mode === 'signup' || !legacyNameSignin)) {
-      // Rider flow: the matriculation number identifies the account.
-      const matric = joinMatric.trim().replace(/\s+/g, '').toUpperCase()
-      if (!matric) {
-        toast('Enter your matriculation number.')
-        return
-      }
-      // Campus format RUN/<department>/<year>/<serial> — any 3-letter
-      // department code. The server re-validates; this is convenience only.
-      if (mode === 'signup' && !/^RUN\/[A-Z]{3}\/\d{2}\/\d{5}$/.test(matric)) {
-        toast('Matriculation number must look like RUN/ACC/23/12345.')
-        return
-      }
-      if (mode === 'signup') {
-        const name = joinName.trim().slice(0, 40)
-        if (name.length < 2) {
-          toast('Enter your full name (at least 2 characters).')
-          return
-        }
-        body = { role: 'rider', mode, name, matricNo: matric, pin }
-      } else {
-        body = { role: 'rider', mode, matricNo: matric, pin }
-      }
-    } else {
-      // Driver, transport staff, or a legacy rider signing in by name.
-      const name = joinName.trim().slice(0, 40)
-      if (name.length < 2) {
-        toast('Enter your name (at least 2 characters).')
-        return
-      }
-      // Transport staff register with their campus ID (RUN/DRIVE/1234) and
-      // a confirmed password, exactly like a normal registration.
-      const staff = joinAs === 'admin' ? staffId.trim().toUpperCase() : ''
-      if (joinAs === 'admin' && mode === 'signup') {
-        if (!/^RUN\/DRIVE\/\d{3,6}$/.test(staff)) {
-          toast('Enter your staff ID in the format RUN/DRIVE/1234.')
-          return
-        }
-        if (pin !== confirmPin) {
-          toast('Passwords do not match.')
-          return
-        }
-      }
-      body = {
-        name,
-        pin,
-        mode,
-        role: joinAs === 'admin' ? 'staff' : joinAs === 'driver' ? 'driver' : 'rider',
-        ...(joinAs === 'admin' && mode === 'signup' ? { staffId: staff } : {}),
-      }
-    }
-    setSigningIn(true)
-    fetch('/api/auth/login', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-      .then(async (res) => {
-        if (!res.ok) {
-          const data = await res.json().catch(() => ({}))
-          // Cross-device sign-in: name-based flows would hit "name taken"
-          // on a returning user's NEW device — silently sign them in with
-          // the same name + PIN instead. The matriculation-number flow is
-          // EXCLUDED: a 409 there is a genuine duplicate registration and
-          // must surface as a clear error.
-          if (
-            res.status === 409 &&
-            mode === 'signup' &&
-            modeOverride !== 'signin' &&
-            (joinAs !== 'rider' || legacyNameSignin)
-          ) {
-            toast('Account found — signing you in…')
-            login(r, 'signin')
-            return
-          }
-          throw new Error(data.error || 'Sign in failed')
-        }
-        const data = await res.json()
-        // Keep the signed session token for the bearer fallback (iframe
-        // contexts where cookies are blocked); the httpOnly cookie remains
-        // the primary channel wherever the browser accepts it.
-        if (data.token) writeLS('rd_tok', data.token)
-        // Transport staff land straight on the admin dashboard.
-        const roleToSet: Role = data.isAdmin ? 'admin' : r
-        if (joinAs === 'admin' && !data.isAdmin) {
-          toast('This account is not registered as transport staff.')
-        }
-        roleChosen.current = roleToSet
-        writeLS('rd_role', roleToSet)
-        setRoleState(roleToSet)
-        setJoinPin('')
-        setConfirmPin('')
-        await fetchState()
-      })
-      .catch((e) => toast(e instanceof Error ? e.message : 'Sign in failed'))
-      .finally(() => setSigningIn(false))
-  }
-
-  // The main join button: create the account (no verification step) or
-  // sign in — one click, exactly like the original CampusRide flow.
-  const handleJoin = (r: Role) => {
-    login(r)
-  }
 
   const logout = async () => {
     await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {})
@@ -708,11 +589,15 @@ export default function Home() {
     setRoleState(null)
     removeLS('rd_role')
     roleChosen.current = null
+    lastStateJson.current = null
+    window.location.replace('/signin')
   }
 
   const setRole = (r: Role) => {
     setRoleState(r)
     writeLS('rd_role', r)
+    // keep the URL in sync so a refresh returns to the SAME view
+    window.history.replaceState(null, '', `#${r}`)
   }
   const setThemeAndSave = (t: 'light' | 'dark') => {
     setTheme(t)
@@ -1093,7 +978,7 @@ export default function Home() {
             {/* Brand logo — inline SVG lockup, theme-aware (light/dark) */}
             <CampusRideLogo />
             <div className="text-[13px] mt-1" style={{ color: 'var(--rd-mut)' }}>
-              {me ? `Hi ${me.name}${me.isAdmin ? ' · admin' : ''} · ` : ''}Fixed university fares. Live on campus.
+              {me ? `Hi ${me.name}${me.isAdmin ? ' · admin' : ''}` : ''}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -1164,8 +1049,6 @@ export default function Home() {
           </div>
         </header>
 
-        {/* Animated hero — signed-out visitors only */}
-        {!me && <Hero />}
 
         {/* Notifications panel (background push settings) */}
         {me && notifOpen && (
@@ -1175,20 +1058,20 @@ export default function Home() {
             </h2>
             <Hint>
               {deviceSub === 'enabled'
-                ? 'Enabled on this device — you will be alerted even when CampusRide is minimized or closed, wherever your device supports it.'
+                ? 'Alerts work even when the app is closed.'
                 : deviceSub === 'denied'
-                  ? 'Blocked in this browser. Allow notifications for this site in your browser settings, then tap Enable again.'
+                  ? 'Blocked in this browser — allow notifications for this site, then tap Enable again.'
                   : deviceSub === 'unsupported'
                     ? 'This browser does not support background notifications.'
                     : deviceSub === 'checking'
                       ? 'Checking this device…'
-                      : 'Not enabled on this device. Enable to get alerted even when CampusRide is minimized or closed.'}
+                      : 'Tap Enable to get alerts even when the app is closed.'}
             </Hint>
             {pushSettings && pushSettings.devices > 0 && (
               <Hint>
                 {pushSettings.devices === 1
-                  ? '1 device is subscribed to your account.'
-                  : `${pushSettings.devices} devices are subscribed to your account.`}
+                  ? '1 device gets your alerts.'
+                  : `${pushSettings.devices} devices get your alerts.`}
               </Hint>
             )}
             {deviceSub === 'enabled' ? (
@@ -1204,9 +1087,7 @@ export default function Home() {
             )}
             {isIosNotStandalone() && (
               <Hint>
-                On iPhone: tap Share → “Add to Home Screen”, open CampusRide from
-                your Home Screen, then enable notifications — Apple requires
-                the Home Screen app for alerts.
+                On iPhone: Share → “Add to Home Screen”, then enable notifications.
               </Hint>
             )}
             {/* Email / SMS alerts through the notification gateway. This is
@@ -1216,8 +1097,7 @@ export default function Home() {
                 Email & SMS alerts
               </div>
               <Hint>
-                Get booking confirmations and trip updates by email or SMS — this is
-                also where your password-reset code is sent.
+                Get booking updates and your reset code by email or SMS.
               </Hint>
               <div className="flex gap-2 items-center mt-1">
                 <input
@@ -1249,9 +1129,7 @@ export default function Home() {
                 </button>
               </div>
               {me?.contact && (
-                <Hint>
-                  Currently: {me.contact}. Leave the field empty and tap Update to remove it.
-                </Hint>
+                <Hint>Current: {me.contact}. Leave empty and tap Update to remove.</Hint>
               )}
             </div>
             {pushSettings && (
@@ -1301,309 +1179,14 @@ export default function Home() {
         />
 
         <div className="mt-3">
-          {/* Sign-in / sign-up screen (server-side session required) */}
+          {/* Server session still loading — signed-out visitors are
+              redirected to /signin (fetchState 401). */}
           {!state ? (
-            <>
-            <Panel id="join">
-              {/* ---------------- Join / sign in ---------------- */}
-              <>
-              <h1 className="rd-serif font-bold text-[19px] leading-tight m-0 mb-1">Join CampusRide</h1>
-              <div className="text-[13px] mb-2" style={{ color: 'var(--rd-mut)' }}>
-                {joinAs === 'admin'
-                  ? joinMode === 'signup'
-                    ? 'Transport staff: register with your name, staff ID and password.'
-                    : 'Transport staff: sign in with your name and password.'
-                  : joinAs === 'driver'
-                    ? joinMode === 'signup'
-                      ? 'Create your driver account with a name and PIN, then register your vehicle.'
-                      : 'Welcome back — sign in with the name and PIN you created.'
-                    : joinMode === 'signup'
-                      ? 'Create your rider account with your full name, matriculation number and PIN.'
-                      : legacyNameSignin
-                        ? 'Existing account: sign in with the name and PIN you created.'
-                        : 'Welcome back — sign in with your matriculation number and PIN.'}
+            <Panel>
+              <div className="rd-pulse text-center text-[14px]" style={{ color: 'var(--rd-mut)' }}>
+                Loading CampusRide…
               </div>
-
-              {/* Sign in / Create account switch */}
-              <div
-                className="flex rounded-full border p-[3px] mb-3"
-                style={{ background: 'var(--rd-bg)', borderColor: 'var(--rd-line)' }}
-              >
-                {(['signup', 'signin'] as JoinMode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => setJoinMode(m)}
-                    className="flex-1 rounded-full px-3 py-1.5 text-[14px] font-semibold cursor-pointer"
-                    style={
-                      joinMode === m
-                        ? { background: 'var(--rd-brand)', color: 'var(--rd-onbrand)' }
-                        : { color: 'var(--rd-mut)' }
-                    }
-                  >
-                    {m === 'signup' ? 'Create account' : 'Sign in'}
-                  </button>
-                ))}
-              </div>
-
-              {/* Who are you joining as? */}
-              <div
-                className="flex rounded-full border p-[3px] mb-3"
-                style={{ background: 'var(--rd-bg)', borderColor: 'var(--rd-line)' }}
-              >
-                {([
-                  ['rider', 'Rider'],
-                  ['driver', 'Driver'],
-                  ['admin', 'Transport staff'],
-                ] as const).map(([v, label]) => (
-                  <button
-                    key={v}
-                    type="button"
-                    onClick={() => {
-                      setJoinAs(v)
-                      setLegacyNameSignin(false)
-                    }}
-                    className="flex-1 rounded-full px-2 py-1.5 text-[13px] font-semibold cursor-pointer"
-                    style={
-                      joinAs === v
-                        ? { background: 'var(--rd-brand)', color: 'var(--rd-onbrand)' }
-                        : { color: 'var(--rd-mut)' }
-                    }
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              {/* Full name — riders (registration), drivers and staff.
-                  Rider SIGN-IN is by matriculation number, so the name field
-                  is hidden there unless the legacy name fallback is on. */}
-              {(joinAs !== 'rider' || joinMode === 'signup' || legacyNameSignin) && (
-                <input
-                  aria-label="Your name"
-                  value={joinName}
-                  maxLength={40}
-                  placeholder={joinAs === 'rider' ? 'Your full name' : 'Your name'}
-                  autoComplete="username"
-                  onChange={(e) => setJoinName(e.target.value)}
-                  className="w-full py-3 px-3 rounded-[10px] border"
-                  style={{
-                    borderColor: 'var(--rd-line)',
-                    background: 'var(--rd-bg)',
-                    color: 'var(--rd-ink)',
-                  }}
-                />
-              )}
-              {/* Matriculation number — riders only. On the sign-in tab it is
-                  the FIRST field (the account is looked up by it). */}
-              {joinAs === 'rider' && !(joinMode === 'signin' && legacyNameSignin) && (
-                <>
-                <input
-                  aria-label="Your matriculation number"
-                  value={joinMatric}
-                  maxLength={40}
-                  placeholder="Your matriculation number"
-                  autoCapitalize="characters"
-                  autoComplete="username"
-                  onChange={(e) => setJoinMatric(e.target.value)}
-                  className={`w-full py-3 px-3 rounded-[10px] border ${
-                    joinMode === 'signup' ? 'mt-2' : ''
-                  }`}
-                  style={{
-                    borderColor: 'var(--rd-line)',
-                    background: 'var(--rd-bg)',
-                    color: 'var(--rd-ink)',
-                  }}
-                />
-                {joinMode === 'signup' && (
-                  <Hint>
-                    Format: RUN/ACC/23/12345 — your department code, entry year and serial
-                    number. Your matriculation number and journey records may be reviewed by
-                    authorised university administrators for transportation accountability.
-                  </Hint>
-                )}
-                </>
-              )}
-              {/* Staff ID — registration only, exactly like a normal form field */}
-              {joinAs === 'admin' && joinMode === 'signup' && (
-                <input
-                  aria-label="Staff ID number"
-                  value={staffId}
-                  maxLength={20}
-                  placeholder="Staff ID number (RUN/DRIVE/1234)"
-                  autoCapitalize="characters"
-                  onChange={(e) => setStaffId(e.target.value.toUpperCase())}
-                  className="w-full py-3 px-3 rounded-[10px] border mt-2"
-                  style={{
-                    borderColor: 'var(--rd-line)',
-                    background: 'var(--rd-bg)',
-                    color: 'var(--rd-ink)',
-                  }}
-                />
-              )}
-              <input
-                aria-label={joinAs === 'admin' ? 'Password' : 'Your PIN'}
-                value={joinPin}
-                maxLength={64}
-                type="password"
-                placeholder={
-                  joinAs === 'admin'
-                    ? 'Password (at least 4 characters)'
-                    : joinAs === 'rider'
-                      ? joinMode === 'signup'
-                        ? 'Create a PIN (minimum 4 characters)'
-                        : 'Your PIN'
-                      : 'PIN (at least 4 characters)'
-                }
-                autoComplete={joinMode === 'signup' ? 'new-password' : 'current-password'}
-                onChange={(e) => setJoinPin(e.target.value)}
-                className="w-full py-3 px-3 rounded-[10px] border mt-2"
-                style={{
-                  borderColor: 'var(--rd-line)',
-                  background: 'var(--rd-bg)',
-                  color: 'var(--rd-ink)',
-                }}
-              />
-              {joinAs === 'admin' && joinMode === 'signup' && (
-                <input
-                  aria-label="Confirm password"
-                  value={confirmPin}
-                  maxLength={64}
-                  type="password"
-                  placeholder="Confirm password"
-                  autoComplete="new-password"
-                  onChange={(e) => setConfirmPin(e.target.value)}
-                  className="w-full py-3 px-3 rounded-[10px] border mt-2"
-                  style={{
-                    borderColor: 'var(--rd-line)',
-                    background: 'var(--rd-bg)',
-                    color: 'var(--rd-ink)',
-                  }}
-                />
-              )}
-              {/* Legacy fallback: rider accounts from before matriculation
-                  numbers still sign in by name + PIN (they can add their
-                  matriculation number once signed in). */}
-              {joinAs === 'rider' && joinMode === 'signin' && (
-                <button
-                  type="button"
-                  onClick={() => setLegacyNameSignin((v) => !v)}
-                  className="mt-2 text-[12px] underline cursor-pointer"
-                  style={{ color: 'var(--rd-mut)', background: 'none', border: 'none', padding: 0 }}
-                >
-                  {legacyNameSignin
-                    ? 'I have a matriculation number — use it instead'
-                    : 'Account without a matriculation number? Sign in with your name'}
-                </button>
-              )}
-              {/* One primary action per role — the rider tab only ever
-                  creates a rider account, the driver tab only a driver
-                  account, transport staff keeps its own registration. */}
-              {joinAs === 'admin' ? (
-                <Btn
-                  alt
-                  disabled={signingIn}
-                  onClick={() => handleJoin('admin')}
-                >
-                  {signingIn
-                    ? 'Signing in…'
-                    : joinMode === 'signup'
-                      ? 'Register — transport staff'
-                      : 'Sign in — transport staff'}
-                </Btn>
-              ) : joinAs === 'driver' ? (
-                <Btn disabled={signingIn} onClick={() => handleJoin('driver')}>
-                  {signingIn
-                    ? 'Signing in…'
-                    : joinMode === 'signup'
-                      ? 'Create account — I drive on campus'
-                      : 'Sign in — I drive on campus'}
-                </Btn>
-              ) : (
-                <Btn disabled={signingIn} onClick={() => handleJoin('rider')}>
-                  {signingIn
-                    ? 'Signing in…'
-                    : joinMode === 'signup'
-                    ? 'Create account — I need rides'
-                    : 'Sign in — I need rides'}
-                </Btn>
-              )}
-
-              </>
             </Panel>
-
-            {/* ---- About CampusRide (public content, below the join form) ----
-                  Factual only: every line describes a feature that actually
-                  exists in the app. No invented partnerships, reviews or
-                  service locations. */}
-              <Panel>
-                <h2 className="rd-serif font-bold text-[17px] leading-tight m-0 mb-1">
-                  What is CampusRide?
-                </h2>
-                <Hint>
-                  CampusRide is a student transportation platform for campus mobility. It connects
-                  students who need rides with available campus drivers — every fare is fixed by
-                  the university's approved destination register (₦150 or ₦200 per passenger on
-                  shared rides; approved whole-vehicle charter fares by vehicle type), drivers
-                  accept at exactly that fare, and the trip is tracked live on the campus map. It
-                  is built for three groups: students who need rides, drivers who provide them,
-                  and campus transport staff who oversee the service.
-                </Hint>
-              </Panel>
-
-              <Panel>
-                <h2 id="how" className="rd-serif font-bold text-[17px] leading-tight m-0 mb-1">
-                  How student ride booking works
-                </h2>
-                <Hint>
-                  <span className="block py-1">
-                    1. Pick your pickup point and destination — the fixed university fare for
-                    your destination (₦150 or ₦200 per passenger) is shown automatically.
-                  </span>
-                  <span className="block py-1">
-                    2. Choose how to book — broadcast your request to all online drivers, or
-                    select a specific driver you prefer.
-                  </span>
-                  <span className="block py-1">
-                    3. Drivers respond — a driver accepts at the approved fare; on a charter,
-                    each driver's offer shows the approved fare for their vehicle type.
-                  </span>
-                  <span className="block py-1">
-                    4. Ride and rate — track the trip live on the map, then rate the driver when
-                    you arrive.
-                  </span>
-                </Hint>
-              </Panel>
-
-              <Panel>
-                <h2 className="rd-serif font-bold text-[17px] leading-tight m-0 mb-1">
-                  For drivers
-                </h2>
-                <Hint>
-                  Campus drivers register with their vehicle type and plate number. Once a
-                  transport-staff administrator approves the profile, the driver can go online,
-                  see ride requests, and accept them at the university-approved fare (shared
-                  per-seat fare, or the approved charter fare for their vehicle type — never
-                  negotiable). Completed rides and ratings build each driver's public track
-                  record.
-                </Hint>
-              </Panel>
-
-              <Panel>
-                <h2 className="rd-serif font-bold text-[17px] leading-tight m-0 mb-1">
-                  Safety and security
-                </h2>
-                <Hint>
-                  Every driver profile is reviewed and approved by campus transport staff before
-                  it becomes visible to riders, and staff can suspend or remove a driver at any
-                  time. Accounts are protected by a PIN or password, and a driver's vehicle and
-                  plate number are shown to riders before the ride starts. Live GPS positions are
-                  shared only between the rider and their matched driver, and only while a ride
-                  is active. Payments and completed transactions are recorded for administrative
-                  audit.
-                </Hint>
-              </Panel>
-            </>
           ) : (
             <>
               {/* Legacy rider account without a matriculation number yet:
@@ -1615,9 +1198,8 @@ export default function Home() {
                     Add your matriculation number
                   </h2>
                   <Hint>
-                    Your account was created before matriculation numbers were introduced. Add
-                    yours once — after that you can sign in with your matriculation number and
-                    PIN instead of your name. Your rides and account stay exactly as they are.
+                    Your account predates matric numbers. Add yours once — after that,
+                    sign in with it instead of your name.
                   </Hint>
                   <input
                     aria-label="Your matriculation number"
@@ -1775,12 +1357,7 @@ export default function Home() {
                       <h2 className="rd-serif font-bold text-[16px] leading-tight m-0 mb-1">
                         Owner &amp; Developer Console
                       </h2>
-                      <Hint>
-                        Platform-owner access only. Enter the server-held owner code to unlock
-                        oversight of student transportation records, driver transactions and
-                        administrative access logs. School administrators do not receive
-                        developer privileges.
-                      </Hint>
+                      <Hint>Owner access only — enter the owner code to continue.</Hint>
                       <input
                         aria-label="Owner code"
                         value={ownerCode}
@@ -1811,6 +1388,14 @@ export default function Home() {
             </>
           )}
         </div>
+
+        {/* Copyright — on every view */}
+        <footer
+          className="text-center text-[12px] mt-6 mb-0"
+          style={{ color: 'var(--rd-mut)' }}
+        >
+          © {new Date().getFullYear()} CampusRide · Redeemer&rsquo;s University
+        </footer>
       </div>
 
       {/* Toast */}

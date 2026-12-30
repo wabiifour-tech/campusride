@@ -12,7 +12,10 @@ import { db } from '@/lib/db'
 import type { Driver, User } from '@prisma/client'
 
 export const SESSION_COOKIE = 'rd_sess'
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+// Persistent sign-in: the app is installed as a PWA and should stay signed
+// in until the user explicitly signs out. 180 days, renewable on every
+// request that re-issues a token window via normal usage.
+const SESSION_TTL_MS = 180 * 24 * 60 * 60 * 1000 // 180 days
 
 function secret(): string {
   const s = process.env.AUTH_SECRET
