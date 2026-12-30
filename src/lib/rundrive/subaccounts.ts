@@ -128,22 +128,79 @@ async function flwFetch<T>(url: string, init?: RequestInit): Promise<FlwResult<T
 
 export type BankOption = { code: string; name: string }
 
+// Curated Nigerian bank list (NIBSS codes — the SAME codes lib/rundrive/
+// payout.ts uses for transfers). Used ONLY when the live Flutterwave bank
+// list is unreachable, so driver onboarding is never blocked; the admin
+// API reports banksSource: 'fallback' when this happens.
+const BANKS_FALLBACK: BankOption[] = [
+  { code: '044', name: 'Access Bank' },
+  { code: '023', name: 'Citibank' },
+  { code: '050', name: 'Ecobank' },
+  { code: '070', name: 'Fidelity Bank' },
+  { code: '011', name: 'First Bank of Nigeria' },
+  { code: '214', name: 'FCMB' },
+  { code: '001', name: 'Globus Bank' },
+  { code: '058', name: 'GTBank' },
+  { code: '030', name: 'Heritage Bank' },
+  { code: '301', name: 'Jaiz Bank' },
+  { code: '082', name: 'Keystone Bank' },
+  { code: '50215', name: 'Kuda MFB' },
+  { code: '50515', name: 'Moniepoint MFB' },
+  { code: '999992', name: 'OPay' },
+  { code: '999991', name: 'Palmpay' },
+  { code: '076', name: 'Polaris Bank' },
+  { code: '101', name: 'Providus Bank' },
+  { code: '221', name: 'Stanbic IBTC' },
+  { code: '068', name: 'Standard Chartered' },
+  { code: '232', name: 'Sterling Bank' },
+  { code: '100', name: 'Suntrust Bank' },
+  { code: '102', name: 'Titan Trust Bank' },
+  { code: '032', name: 'Union Bank' },
+  { code: '033', name: 'UBA' },
+  { code: '215', name: 'Unity Bank' },
+  { code: '035', name: 'Wema Bank' },
+  { code: '057', name: 'Zenith Bank' },
+]
+
+export type BanksResult = {
+  banks: BankOption[]
+  source: 'live' | 'fallback'
+  error?: string // why the live list failed (surfaced to the admin dashboard)
+}
+
 // Nigerian bank list (code + display name) for the payout form's dropdown.
 // Cached for an hour — the list is effectively static and the admin
 // dashboard re-fetches it on every section open.
-let bankCache: { at: number; banks: BankOption[] } | null = null
+let bankCache: { at: number; result: BanksResult } | null = null
 
-export async function flutterwaveBanks(): Promise<BankOption[]> {
-  if (bankCache && Date.now() - bankCache.at < 60 * 60 * 1000) return bankCache.banks
+export async function flutterwaveBanksDetailed(): Promise<BanksResult> {
+  if (bankCache && Date.now() - bankCache.at < 60 * 60 * 1000) return bankCache.result
   const r = await flwFetch<Array<{ code: string | number; name: string }>>(
     'https://api.flutterwave.com/v3/banks?country=NG'
   )
-  if (!r.ok) return []
-  const banks = (r.data || [])
-    .map((b) => ({ code: String(b.code), name: String(b.name) }))
-    .sort((a, b) => a.name.localeCompare(b.name))
-  bankCache = { at: Date.now(), banks }
-  return banks
+  let result: BanksResult
+  if (r.ok && Array.isArray(r.data) && r.data.length) {
+    result = {
+      banks: r.data
+        .map((b) => ({ code: String(b.code), name: String(b.name) }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+      source: 'live',
+    }
+  } else {
+    // Live list failed/unreachable — the curated fallback keeps onboarding
+    // working; the exact gateway error travels to the admin UI.
+    result = {
+      banks: BANKS_FALLBACK,
+      source: 'fallback',
+      error: r.ok ? 'Flutterwave returned an empty bank list' : r.error,
+    }
+  }
+  bankCache = { at: Date.now(), result }
+  return result
+}
+
+export async function flutterwaveBanks(): Promise<BankOption[]> {
+  return (await flutterwaveBanksDetailed()).banks
 }
 
 // Best-effort NUBAN name check (GET /v3/accounts/verify). Live accounts may

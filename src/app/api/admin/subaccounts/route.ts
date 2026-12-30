@@ -6,6 +6,7 @@ import { activeGateway } from '@/lib/rundrive/gateway'
 import {
   deleteFlutterwaveSubaccount,
   flutterwaveBanks,
+  flutterwaveBanksDetailed,
   listSubaccounts,
   readSubaccount,
   removeSubaccountRecord,
@@ -49,10 +50,12 @@ export async function GET() {
     ])
     const names: Record<string, string> = {}
     for (const u of users) names[u.id] = u.name
-    const banks = await flutterwaveBanks()
+    const banks = await flutterwaveBanksDetailed()
     return NextResponse.json({
       gateway: activeGateway(),
-      banks,
+      banks: banks.banks,
+      banksSource: banks.source,
+      banksError: banks.error ?? null,
       drivers: drivers
         .map((d) => ({
           id: d.id,

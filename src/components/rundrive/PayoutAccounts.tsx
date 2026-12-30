@@ -43,7 +43,13 @@ type PayoutDriver = {
   accountName: string | null
   subaccount: Subaccount | null
 }
-type Payload = { gateway: string | null; banks: BankOption[]; drivers: PayoutDriver[] }
+type Payload = {
+  gateway: string | null
+  banks: BankOption[]
+  banksSource?: 'live' | 'fallback'
+  banksError?: string | null
+  drivers: PayoutDriver[]
+}
 
 const inputStyle = {
   borderColor: 'var(--rd-line)',
@@ -222,6 +228,14 @@ export default function PayoutAccounts() {
           >
             {note.text}
           </div>
+        )}
+        {data?.banksSource === 'fallback' && (
+          <Hint>
+            The live Flutterwave bank list is unreachable right now — showing the built-in
+            list of common Nigerian banks instead.
+            {data.banksError ? ` (${data.banksError})` : ''} Driver registration still works
+            normally.
+          </Hint>
         )}
       </Panel>
 
