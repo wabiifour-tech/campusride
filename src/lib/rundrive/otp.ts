@@ -1,4 +1,4 @@
-// One-time-passcode verification for RUNDRIVE accounts.
+// One-time-passcode verification for CampusRide accounts.
 //
 // Account creation and password resets are confirmed with a 6-digit code
 // sent to the account's email or phone. Codes live in the database (so they

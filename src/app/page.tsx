@@ -146,6 +146,10 @@ export default function Home() {
   // the automatic return fired), so they no longer count as an active ride
   // and the rider stays on the "Where to?" booking screen — across reloads.
   const [doneSeenAt, setDoneSeenAt] = useState(0)
+  // Load failure: the session API answered with an error (or the network is
+  // down) and no state has ever arrived. Replaces the old behaviour where a
+  // 5xx made the app sit on "Loading CampusRide…" forever with no way out.
+  const [stateError, setStateError] = useState(false)
 
   const posRef = useRef<Pos | null>(null)
   const roleRef = useRef<Role | null>(null)
@@ -299,9 +303,15 @@ export default function Home() {
           lastStateJson.current = json
           setState(data)
         }
+        setStateError(false)
+      } else {
+        // 5xx and friends: the app is up but the service is failing. Show
+        // the retry panel (below) instead of an endless silent spinner.
+        setStateError(true)
       }
     } catch {
       /* offline; will retry */
+      setStateError(true)
     }
   }, [apiFetch])
 
@@ -1179,14 +1189,47 @@ export default function Home() {
         />
 
         <div className="mt-3">
-          {/* Server session still loading — signed-out visitors are
-              redirected to /signin (fetchState 401). */}
+          {/* No session state yet: either still loading, or the session API
+              is failing (5xx / offline). A failure shows an explicit retry
+              panel — never an endless silent spinner. Signed-out visitors
+              are redirected to /signin by fetchState (401). */}
           {!state ? (
-            <Panel>
-              <div className="rd-pulse text-center text-[14px]" style={{ color: 'var(--rd-mut)' }}>
-                Loading CampusRide…
-              </div>
-            </Panel>
+            stateError ? (
+              <Panel>
+                <h2 className="rd-serif font-bold text-[17px] leading-tight m-0 mb-1">
+                  CampusRide can't load right now
+                </h2>
+                <Hint>
+                  The service isn't responding just now. Check your connection and try
+                  again — CampusRide may also be updating. Nothing is lost.
+                </Hint>
+                <Btn
+                  onClick={() => {
+                    setStateError(false)
+                    fetchState()
+                  }}
+                >
+                  Try again
+                </Btn>
+                <button
+                  type="button"
+                  onClick={() => {
+                    removeLS('rd_tok')
+                    window.location.replace('/signin')
+                  }}
+                  className="block w-full text-center text-[13px] mt-1 cursor-pointer underline"
+                  style={{ color: 'var(--rd-mut)' }}
+                >
+                  Back to sign-in
+                </button>
+              </Panel>
+            ) : (
+              <Panel>
+                <div className="rd-pulse text-center text-[14px]" style={{ color: 'var(--rd-mut)' }}>
+                  Loading CampusRide…
+                </div>
+              </Panel>
+            )
           ) : (
             <>
               {/* Legacy rider account without a matriculation number yet:

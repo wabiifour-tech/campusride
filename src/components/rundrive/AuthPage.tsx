@@ -84,6 +84,13 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
   const [code, setCode] = useState('')
   const [newPin, setNewPin] = useState('')
 
+  // Server answers (5xx) can carry internal error details — never show
+  // them raw. A 4xx carries a real user-facing message ("Wrong PIN…").
+  const errText = (res: Response, fallback: string) =>
+    res.status >= 500
+      ? 'CampusRide hit a snag on our side. Please try again in a moment.'
+      : fallback
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
@@ -115,7 +122,7 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error || 'Sign in failed')
+        setError(errText(res, data.error || 'Sign in failed'))
         return
       }
       if (data.token) {
@@ -144,7 +151,7 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error || 'Could not send the code')
+        setError(errText(res, data.error || 'Could not send the code'))
         return
       }
       setOtp({ step: 'code', name: forgotName.trim(), channel: data.channel ?? '', devCode: data.devCode })
@@ -168,7 +175,7 @@ export default function AuthPage({ mode }: { mode: 'signin' | 'signup' }) {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        setError(data.error || 'Could not reset the PIN')
+        setError(errText(res, data.error || 'Could not reset the PIN'))
         return
       }
       setOk('PIN updated — sign in with it now.')

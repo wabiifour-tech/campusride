@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 // Admin-only notification gateway dashboard.
 // Everything goes through the backend APIs (/api/admin/notifications/*) with
 // the signed session token — no provider keys or credentials ever reach this
-// page. Mirrors the RUNDRIVE design system (cream / navy / amber, .rd vars).
+// page. Mirrors the CampusRide design system (cream / navy / amber, .rd vars).
 
 type Stats = {
   mode: string
@@ -210,10 +210,10 @@ export default function AdminNotificationsPage() {
         <div className="rounded-2xl p-6 text-center" style={box}>
           <div className="rd-serif font-bold text-[18px]">Transport staff only</div>
           <div className="text-[13px] mt-2" style={{ color: 'var(--rd-mut)' }}>
-            Sign in with a RUNDRIVE admin account, then reopen the notification gateway.
+            Sign in with a CampusRide admin account, then reopen the notification gateway.
           </div>
           <a href="/" className="inline-block mt-4 px-4 py-2 rounded-xl font-bold text-[13px]"
-            style={{ background: 'var(--rd-brand)', color: '#fff' }}>Back to RUNDRIVE</a>
+            style={{ background: 'var(--rd-brand)', color: '#fff' }}>Back to CampusRide</a>
         </div>
       </div>
     )
@@ -224,7 +224,7 @@ export default function AdminNotificationsPage() {
       <div className="max-w-[480px] mx-auto px-4 py-5 flex flex-col gap-3">
         {/* header */}
         <div className="flex items-center justify-between gap-2">
-          <img src="/logo.png" alt="RUNDRIVE" width={140} height={46}
+          <img src="/logo.png" alt="CampusRide" width={140} height={46}
             className="rounded-[8px]" style={{ background: '#fff', padding: '3px 8px', boxShadow: '0 0 0 1px var(--rd-line)' }} />
           <a href="/" className="text-[13px] font-bold" style={{ color: 'var(--rd-brand)' }}>← Dashboard</a>
         </div>

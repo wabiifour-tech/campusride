@@ -20,7 +20,14 @@
  * it) and shows a persistent system notification via showNotification().
  */
 
-const VERSION = 'v3'
+const VERSION = 'v4'
+// v4: cache purge after the 2026-12 rebrand. v3 kept serving the OLD
+// amber-logo icons from the runtime cache after the app itself had already
+// switched to the new green mark (same icon URLs, cache-first, never
+// revalidated) — installed apps and repeat visitors saw one logo on their
+// home screen and a different one inside the app. Bumping the version
+// renames both caches; activate() then deletes every v3 cache and the
+// icons are re-fetched fresh once.
 const SHELL_CACHE = `rundrive-shell-${VERSION}`
 const RUNTIME_CACHE = `rundrive-runtime-${VERSION}`
 
@@ -49,16 +56,16 @@ const OFFLINE_PAGE = `<!DOCTYPE html>
 <title>CampusRide — offline</title>
 <style>
 :root{color-scheme:light dark}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f3f1ea;color:#0f1c3a;
-font:16px/1.5 "Trebuchet MS","Segoe UI",system-ui,sans-serif;text-align:center;padding:24px}
-@media (prefers-color-scheme:dark){body{background:#0a1226;color:#eef1f8}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f6f4;color:#171a20;
+font:16px/1.5 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;text-align:center;padding:24px}
+@media (prefers-color-scheme:dark){body{background:#111214;color:#ececea}}
 .card{max-width:340px}
-.logo{font:800 30px/1 Georgia,serif;color:#12306b}.logo b{color:#f2a900}
-@media (prefers-color-scheme:dark){.logo{color:#f2a900}.logo b{color:#12306b}}
-h1{font:700 20px/1.2 Georgia,serif;margin:18px 0 8px}
+.logo{font:800 30px/1 -apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;color:#171a20}.logo b{color:#0e6b3f}
+@media (prefers-color-scheme:dark){.logo{color:#ececea}.logo b{color:#35b478}}
+h1{font:700 20px/1.2 inherit;margin:18px 0 8px}
 p{margin:0 0 18px;opacity:.75;font-size:14px}
 button{border:0;border-radius:12px;padding:13px 26px;font:700 16px inherit;cursor:pointer;
-background:#f2a900;color:#1a1400}
+background:#0e6b3f;color:#ffffff}
 </style></head><body><div class="card">
 <div class="logo">Campus<b>Ride</b></div>
 <h1>You're offline</h1>
